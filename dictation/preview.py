@@ -106,7 +106,7 @@ def main():
         if monitor:
             area = monitor.get_workarea()
             x, y = saved_position or (area.x + (area.width - allocation.width) // 2,
-                                      area.y + (area.height - allocation.height) // 2)
+                                      area.y + area.height - allocation.height - 24)
             window.move(max(area.x, min(x, area.x + area.width - allocation.width)),
                         max(area.y, min(y, area.y + area.height - allocation.height)))
 
