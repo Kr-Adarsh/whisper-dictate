@@ -10,6 +10,7 @@ usage() {
 Usage:
   ./install.sh          Install CPU-only (default)
   ./install.sh --cuda   Install CUDA-enabled PyTorch (large download)
+  ./install.sh --tinyasr Install TinyASR without PyTorch/Faster-Whisper
   ./install.sh --help   Show this message
 EOF
 }
@@ -88,6 +89,13 @@ source "$PROJECT_DIR/.venv/bin/activate"
 
 # pip basics
 python -m pip install --upgrade pip setuptools wheel
+
+if [ "${1:-}" = "--tinyasr" ]; then
+  pip install -r requirements-tinyasr.txt
+  python scripts/setup_tinyasr.py --install-rust
+  echo "TinyASR ready. Set ASR_BACKEND=tinyasr in .env, then run ./whisper_dictate.sh"
+  exit 0
+fi
 
 # spinner helper (shows activity while background process runs)
 spinner() {

@@ -1,0 +1,258 @@
+{
+  "revision": "c2e03f26442ab2e4b9e14c3919a85eede2f86d84",
+  "api_version": 10,
+  "files": [
+    {
+      "path": "Cargo.toml",
+      "sha": "23592e87e9ab4211b50490d267fc4fa648f87811"
+    },
+    {
+      "path": "LICENSE",
+      "sha": "d645695673349e3947e8e5ae42332d0ac3164cd7"
+    },
+    {
+      "path": "include/tinyasr.h",
+      "sha": "2e97db74fb34a57ca76f9f52c70d263620d5b6be"
+    },
+    {
+      "path": "include/tinylid.h",
+      "sha": "67c2980ec9ce21c59df2096e2b38519986e9a090"
+    },
+    {
+      "path": "models/am.tzf.gz",
+      "sha": "16a7dd25be899759c681947841406842d7687f32"
+    },
+    {
+      "path": "models/ar.tzf.gz",
+      "sha": "e5b5af55e1ffcb6a8810ac80c3f84070c519e02d"
+    },
+    {
+      "path": "models/be.tzf.gz",
+      "sha": "4511fad2161cfce94c09f848f9a7ce9930f0c2af"
+    },
+    {
+      "path": "models/bg-sr-hr-bs-sl-mk.tzf.gz",
+      "sha": "b9ac452fb4267758da0232cb4420d6fa2fa7e804"
+    },
+    {
+      "path": "models/bn.tzf.gz",
+      "sha": "ee34ebaeaf5d2688142e9a1fb9daab21744f19a0"
+    },
+    {
+      "path": "models/el.tzf.gz",
+      "sha": "5818dac493899ecc51719473660717419e3ff072"
+    },
+    {
+      "path": "models/en-es-it-pt.tzf.gz",
+      "sha": "fa7fd4dd5521159511303a93b307cef17dfbd7b7"
+    },
+    {
+      "path": "models/en-fa.tzf.gz",
+      "sha": "7e05ada18689b74815f301c02157c898bbd855a5"
+    },
+    {
+      "path": "models/en-km.tzf.gz",
+      "sha": "d27d2c9df9ecf6fdb60a7a4f5a08e22a402c2264"
+    },
+    {
+      "path": "models/en-ru-uk.tzf.gz",
+      "sha": "b3c9fc7d8f0270eaeae847dfb85d43e81450308f"
+    },
+    {
+      "path": "models/fa.tzf.gz",
+      "sha": "548616f1c77cf1bc24e23b851b1d4f83310f2871"
+    },
+    {
+      "path": "models/fr-de.tzf.gz",
+      "sha": "12ade73014b8d33d2b7b12fa23b8e8fd5e9180e0"
+    },
+    {
+      "path": "models/gu-bn-pa-si-or-as.tzf.gz",
+      "sha": "55dd275c1bdfaf5ed1d01f5681bac8d145a0c1f2"
+    },
+    {
+      "path": "models/he.tzf.gz",
+      "sha": "31950e1a4d12af7f8964f91aefaf7d0b8449eb45"
+    },
+    {
+      "path": "models/hi-mr-ur.tzf.gz",
+      "sha": "27176a4e7ca0cb5f1b4fe709a5c60c257c372aeb"
+    },
+    {
+      "path": "models/hu-fi-et.tzf.gz",
+      "sha": "06470ed242f8447ce4fbd9ff5474ab6a1bc18161"
+    },
+    {
+      "path": "models/id-ms.tzf.gz",
+      "sha": "e62b09365ba24bfeb475a8704dd6c37104669bf6"
+    },
+    {
+      "path": "models/ja.tzf.gz",
+      "sha": "72c82e4d2acc91d8a00adabec8f50d2e7c1266e4"
+    },
+    {
+      "path": "models/ka-hy.tzf.gz",
+      "sha": "912d07579523bce90740b97f6c34507873ecd3dd"
+    },
+    {
+      "path": "models/kk-ky.tzf.gz",
+      "sha": "2c7ee4f5d434a94861f4b47bc2fa406a59605ee1"
+    },
+    {
+      "path": "models/ko.tzf.gz",
+      "sha": "f9bdfb76ffc02fc10a2ae16b1b759f62f5679b08"
+    },
+    {
+      "path": "models/ku.tzf.gz",
+      "sha": "de6b8d4792a4e1aaaba0ccf8cc228ff0fa72f65a"
+    },
+    {
+      "path": "models/lt-lv.tzf.gz",
+      "sha": "86b59bf69fd4cba0d93dbf651f8c6f20320f57d8"
+    },
+    {
+      "path": "models/mn.tzf.gz",
+      "sha": "a41a44c3da359041fa0ba9e0a9220cd4bd11a799"
+    },
+    {
+      "path": "models/my.tzf.gz",
+      "sha": "43675ed1906ef782fd3e6638925d9512b7a50d9a"
+    },
+    {
+      "path": "models/nl-sv-no-da-is-af.tzf.gz",
+      "sha": "3899856af968762647f00c6d296a93497e87b93b"
+    },
+    {
+      "path": "models/pl-cs-sk.tzf.gz",
+      "sha": "793fdfaa21522e330f0e2d62b8bd8154be4d40df"
+    },
+    {
+      "path": "models/ro-sq.tzf.gz",
+      "sha": "46092b338d97dc2892daa5025f33ea5ce5cccf6c"
+    },
+    {
+      "path": "models/silero_vad.onnx.gz",
+      "sha": "a7c248644718ed29544de783889463a292995045"
+    },
+    {
+      "path": "models/ta-te-kn-ml.tzf.gz",
+      "sha": "023013fca051f4992c716fc187a42eb3ffd15deb"
+    },
+    {
+      "path": "models/tg.tzf.gz",
+      "sha": "4890e8659d226ac50c34392eb592f522c1387aa7"
+    },
+    {
+      "path": "models/th-lo.tzf.gz",
+      "sha": "63c26a1290c918b402e7cb198f3a9e934bc73ff5"
+    },
+    {
+      "path": "models/tk.tzf.gz",
+      "sha": "4747052681da3087fc354083ac8924fad98e2e24"
+    },
+    {
+      "path": "models/tr-az.tzf.gz",
+      "sha": "1aaa2c366bd33dc6d269f126d5704a2b4aecc2c7"
+    },
+    {
+      "path": "models/tt-ba.tzf.gz",
+      "sha": "a1416247f9cfb009222f5ae4fe6ee2463b132fdb"
+    },
+    {
+      "path": "models/uz.tzf.gz",
+      "sha": "c401f86636f691edb358866ac1deafed68cc812f"
+    },
+    {
+      "path": "models/vi.tzf.gz",
+      "sha": "eeb9ddeb0ea627bf6e808eb1381d3c5a2d6fd790"
+    },
+    {
+      "path": "models/yue.tzf.gz",
+      "sha": "072482a3ba57013df0d1028769ff7af8dfa1e42d"
+    },
+    {
+      "path": "models/zh.tzf.gz",
+      "sha": "ba43ae0609a817720c61a403bf7f7dd3039740b4"
+    },
+    {
+      "path": "src/compat.rs",
+      "sha": "6edbe2439ea19afc8a26198aed9edf8c0469f93d"
+    },
+    {
+      "path": "src/context.rs",
+      "sha": "b2074108a458ccb72cc081a052d439627b46e844"
+    },
+    {
+      "path": "src/fbank.rs",
+      "sha": "febdeb0d80c9489d33a816bfc0523607b5438e20"
+    },
+    {
+      "path": "src/ffi.rs",
+      "sha": "4d4f8ccce059ad3fd35fedaa4b094930252cb615"
+    },
+    {
+      "path": "src/file.rs",
+      "sha": "d76166887bea0dc462dc1fec28fe70b1820d5095"
+    },
+    {
+      "path": "src/kernels.rs",
+      "sha": "3d3684f215f753a8c4ac26c3e48bd6531633c454"
+    },
+    {
+      "path": "src/lib.rs",
+      "sha": "1928d3049158f03fb7bf11316b6bd689fd520e86"
+    },
+    {
+      "path": "src/lid/ffi.rs",
+      "sha": "10804f66b676f3252448dc6c2235b66fd9039ec5"
+    },
+    {
+      "path": "src/lid/gemm.rs",
+      "sha": "41661ef2802f53588dac1a25635dc020cdecfa0d"
+    },
+    {
+      "path": "src/lid/mod.rs",
+      "sha": "9b950bfff36681bcf38ba99db072c9ab967539eb"
+    },
+    {
+      "path": "src/model.rs",
+      "sha": "d9b258861e0ffac110e8292eb1102e96e2417216"
+    },
+    {
+      "path": "src/no_std_runtime.rs",
+      "sha": "5ff1bd27becf34e61c227847e67ee68bc4b36775"
+    },
+    {
+      "path": "src/onnx.rs",
+      "sha": "6835a91c979cbbdaa8c4d21573bd27d5ddd08d4f"
+    },
+    {
+      "path": "src/par.rs",
+      "sha": "d76c87d8bf20d4d2eba91fb5dd18155aaff2ded6"
+    },
+    {
+      "path": "src/pool.rs",
+      "sha": "919ac62a427ff66c772b49bfcdb0d8f0532cdf85"
+    },
+    {
+      "path": "src/session.rs",
+      "sha": "21ba6570779dc511cde440abbad5007941c735fe"
+    },
+    {
+      "path": "src/text.rs",
+      "sha": "6359e554c5b568146d430256ee97fc419bdcf20a"
+    },
+    {
+      "path": "src/tinypar.rs",
+      "sha": "d4dd3a7f6eaea9dea96283702713bf1239bc37ac"
+    },
+    {
+      "path": "src/vad.rs",
+      "sha": "2acc62ea2a3d7727bbe1dcefd0de54e8db82f739"
+    },
+    {
+      "path": "src/zapformer.rs",
+      "sha": "7a54c7270b1f40f0f43ee1199f187bddc9e7bab5"
+    }
+  ]
+}

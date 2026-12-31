@@ -1,10 +1,13 @@
 import os
 import sys
 import argparse
-import sounddevice as sd
+from pathlib import Path
 
 
-def load_dotenv(dotenv_path=".env"):
+PROJECT_DIR = Path(__file__).resolve().parent
+
+
+def load_dotenv(dotenv_path=PROJECT_DIR / ".env"):
     if not os.path.exists(dotenv_path):
         return
     try:
@@ -34,6 +37,14 @@ class Config:
         self.model_name = os.environ.get("WHISPER_MODEL", default_model)
         self.device = os.environ.get("DEVICE", "auto")
         self.compute_type = os.environ.get("COMPUTE_TYPE", "auto")
+        self.asr_backend = os.environ.get("ASR_BACKEND", "whisper").lower()
+        self.output_mode = os.environ.get("ASR_OUTPUT_MODE", "final").lower()
+        tiny_dir = PROJECT_DIR / ".local" / "tinyasr"
+        self.tinyasr_library = Path(os.environ.get("TINYASR_LIBRARY", str(tiny_dir / "libtinyasr.so"))).expanduser()
+        self.tinyasr_model = Path(os.environ.get("TINYASR_MODEL", str(tiny_dir / "models" / "en-ru-uk.tzf"))).expanduser()
+        self.tinyasr_vad = Path(os.environ.get("TINYASR_VAD", str(tiny_dir / "models" / "silero_vad.onnx"))).expanduser()
+        self.tinyasr_threads = int(os.environ.get("TINYASR_THREADS", "2"))
+        self.tinyasr_beam = int(os.environ.get("TINYASR_BEAM", "4"))
         
         self.sample_rate = 16000
         self.channels = 1
@@ -65,10 +76,19 @@ class Config:
         parser.add_argument("--list-devices", action="store_true", help="List audio input devices")
         parser.add_argument("--no-alerts", action="store_true", help="Disable start/stop sound alerts")
         parser.add_argument("--no-toggle", action="store_true", help="Disable single-instance toggle")
+        parser.add_argument("--backend", choices=("whisper", "tinyasr"), help="Recognition backend")
+        parser.add_argument("--output-mode", choices=("final", "live"), help="Preview with finalized insertion, or revisable inline text")
+        parser.add_argument("--serve", action="store_true", help="Keep the model ready in the foreground, microphone off")
+        parser.add_argument("--start", action="store_true", help="Start recording if idle")
+        parser.add_argument("--stop", action="store_true", help="Stop recording and finish pending text")
+        parser.add_argument("--status", action="store_true", help="Show background process status")
+        parser.add_argument("--quit", action="store_true", help="Stop recording and unload the background process")
+        parser.add_argument("--stdout", action="store_true", help="Print recognition events instead of inserting text (foreground only)")
 
         args = parser.parse_args()
 
         if args.list_devices:
+            import sounddevice as sd
             print("\n=== Audio Input Devices ===")
             devices = sd.query_devices()
             default_input = sd.default.device[0]
@@ -89,6 +109,22 @@ class Config:
             self.sound_alerts = False
         if args.no_toggle:
             self.toggle_mode = False
+
+        if args.backend:
+            self.asr_backend = args.backend
+        if args.output_mode:
+            self.output_mode = args.output_mode
+        if self.asr_backend not in ("whisper", "tinyasr"):
+            parser.error("ASR_BACKEND must be whisper or tinyasr")
+        if self.output_mode not in ("final", "live"):
+            parser.error("ASR_OUTPUT_MODE must be final or live")
+        if self.tinyasr_threads < 1 or self.tinyasr_beam < 1:
+            parser.error("TINYASR_THREADS and TINYASR_BEAM must be positive")
+        if sum((args.start, args.stop, args.status, args.quit, args.serve)) > 1:
+            parser.error("Choose only one of --start, --stop, --status, --quit, --serve")
+        if args.stdout and not (args.serve or args.no_toggle):
+            parser.error("--stdout requires --serve or --no-toggle")
+        self.args = args
 
         return self
 

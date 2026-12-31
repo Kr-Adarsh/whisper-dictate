@@ -1,6 +1,4 @@
 faster-whisper>=1.0.0
-sounddevice>=0.4.6
+-r requirements-tinyasr.txt
 soundfile>=0.12.1
-numpy>=1.24.0
-pynput>=1.7.6
 tqdm>=4.65.0

@@ -1,3 +1,6 @@
 .venv/
 __pycache__/
 *.wav
+context.md
+pvt/
+.local/
