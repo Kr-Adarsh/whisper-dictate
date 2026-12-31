@@ -77,6 +77,8 @@ Or choose a mode when starting the next recording:
 
 Pending recognition updates are combined before typing, keeping every committed phrase and the latest partial instead of replaying obsolete drafts. Long corrections report confirmed progress so they are not cut off by a fixed total timeout; a helper that stops responding still fails safely.
 
+Corrections retain matching text inside the revised range as well as at its ends. Each separate change is verified before proceeding. Accessibility reads may briefly lag behind an edit; verification retries for up to 300 ms without sending further keys, and still stops if text, focus, caret, or selection do not match.
+
 Structured Chromium inputs such as VS Code's Codex chat use the active paragraph's text and caret, while focus and selection remain checked on the enclosing field. Placeholder decorations are excluded from text offsets. Editors without a single accessible active paragraph, or containing unsupported embedded objects, use the preview fallback before insertion.
 
 VS Code's native file editor uses an EditContext input whose accessible text does not reliably reflect the document. It uses the live preview and finalized insertion, selected before any inline typing. Chat fields with verifiable text retain inline revisions.

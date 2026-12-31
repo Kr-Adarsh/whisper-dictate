@@ -4,6 +4,7 @@ Run as a JSON-lines subprocess so the project's venv does not need system GI
 packages. Unsupported fields are reported before any edit is made.
 """
 import json
+from difflib import SequenceMatcher
 import os
 from pathlib import Path
 import subprocess
@@ -57,14 +58,18 @@ class OwnedText:
         return self.original[:self.start] + self.current + self.original[self.start:]
 
     def check(self):
-        if (not self.target.focused() or self.target.selected()
-                or self.target.caret() != self.start + len(self.current)
-                or self.target.read() != self.expected()):
-            raise EditInterrupted("Focus, cursor or text changed; dictation stopped to preserve your edits")
+        try:
+            AccessibleTarget.wait_for(lambda: self.target.focused() and not self.target.selected()
+                and self.target.caret() == self.start + len(self.current)
+                and self.target.read() == self.expected())
+        except EditInterrupted:
+            raise EditInterrupted("Focus, cursor or text changed; dictation stopped to preserve your edits") from None
 
     def replace(self, text):
         if text == self.current:
             return
+        if getattr(self.target, "injector", None) and not text.isascii():
+            raise EditInterrupted("This text needs Unicode input support; live typing stopped before insertion")
         self.check()
         common = 0
         for old, new in zip(self.current, text):
@@ -75,11 +80,17 @@ class OwnedText:
         while old_end > common and new_end > common and self.current[old_end - 1] == text[new_end - 1]:
             old_end -= 1
             new_end -= 1
-        self.target.set_caret(self.start + old_end)
-        self.target.replace_range(self.start + common, self.start + old_end, text[common:new_end])
-        self.current = text
-        self.target.set_caret(self.start + len(text))
-        self.check()
+        old, new = self.current[common:old_end], text[common:new_end]
+        for kind, left, right, new_left, new_right in reversed(SequenceMatcher(None, old, new, autojunk=False).get_opcodes()):
+            if kind == "equal":
+                continue
+            left, right = common + left, common + right
+            replacement = new[new_left:new_right]
+            self.target.set_caret(self.start + right)
+            self.target.replace_range(self.start + left, self.start + right, replacement)
+            self.current = self.current[:left] + replacement + self.current[right:]
+            self.target.set_caret(self.start + len(self.current))
+            self.check()
 
 
 class AccessibleTarget:
@@ -161,9 +172,15 @@ class AccessibleTarget:
     @staticmethod
     def wait_for(predicate):
         deadline = time.monotonic() + 0.3
-        while not predicate():
+        while True:
+            error = None
+            try:
+                if predicate():
+                    return
+            except Exception as failure:
+                error = failure
             if time.monotonic() >= deadline:
-                raise EditInterrupted("The application did not confirm the text or cursor update")
+                raise EditInterrupted("The application did not confirm the text or cursor update") from error
             time.sleep(0.005)
 
     def replace_range(self, start, end, text):
@@ -194,8 +211,7 @@ class AccessibleTarget:
                 raise EditInterrupted("The application refused text insertion")
 
     def check_position(self, expected, caret):
-        if not self.focused() or self.selected() or self.caret() != caret or self.read() != expected:
-            raise EditInterrupted("Focus, cursor or text changed before the live correction")
+        self.wait_for(lambda: self.focused() and not self.selected() and self.caret() == caret and self.read() == expected)
 
     def set_caret(self, offset):
         if self.caret() == offset:

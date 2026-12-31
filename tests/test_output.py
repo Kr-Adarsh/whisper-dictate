@@ -199,6 +199,69 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(field.value, "before Hello world" + suffix + "| after")
         self.assertEqual(field.position, 7 + len("Hello world" + suffix))
 
+    def test_correction_keeps_a_long_unchanged_middle(self):
+        field = Field()
+        owned = OwnedText(field)
+        middle = " these words stay exactly as they were" * 15
+        owned.replace("First" + middle + " old ending")
+        original = field.replace_range
+        removed = []
+
+        def replace(start, end, text):
+            removed.append(field.value[start:end])
+            original(start, end, text)
+
+        with patch.object(field, "replace_range", side_effect=replace):
+            owned.replace("Next" + middle + " new ending")
+        self.assertLess(sum(map(len, removed)), 20)
+        self.assertEqual(field.value, "before Next" + middle + " new ending| after")
+
+    def test_verification_retries_a_transient_accessibility_error(self):
+        predicate = Mock(side_effect=[EditInterrupted("placeholder is updating"), False, True])
+        AccessibleTarget.wait_for(predicate)
+        self.assertEqual(predicate.call_count, 3)
+
+    def test_persistent_accessibility_error_still_stops_the_edit(self):
+        error = EditInterrupted("field is unavailable")
+        with patch("dictation.accessibility.time.monotonic", side_effect=[0, 1]):
+            with self.assertRaises(EditInterrupted) as stopped:
+                AccessibleTarget.wait_for(Mock(side_effect=error))
+        self.assertIs(stopped.exception.__cause__, error)
+
+    def test_unicode_is_rejected_before_any_of_several_keyboard_corrections(self):
+        field = Field()
+        field.injector = Mock()
+        owned = OwnedText(field)
+        owned.replace("First middle old ending")
+        with patch.object(field, "replace_range") as mutation:
+            with self.assertRaises(EditInterrupted):
+                owned.replace("Fírst middle new ending")
+            mutation.assert_not_called()
+        self.assertEqual(field.value, "before First middle old ending| after")
+
+    def test_temporary_focus_state_does_not_stop_an_unchanged_field(self):
+        field = Field()
+        owned = OwnedText(field)
+        field.focused = Mock(side_effect=[False, True])
+        owned.check()
+        self.assertEqual(field.value, "before | after")
+
+    def test_edit_between_separate_corrections_prevents_the_next_mutation(self):
+        field = Field()
+        owned = OwnedText(field)
+        owned.replace("First middle old ending")
+        replace = field.replace_range
+
+        def manual_edit(start, end, text):
+            replace(start, end, text)
+            field.value += "[manual]"
+
+        with patch.object(field, "replace_range", side_effect=manual_edit) as mutation:
+            with self.assertRaises(EditInterrupted):
+                owned.replace("Next middle new ending")
+            self.assertEqual(mutation.call_count, 1)
+        self.assertTrue(field.value.endswith("[manual]"))
+
     def test_unchanged_partial_does_not_check_or_edit_field(self):
         field = Field()
         owned = OwnedText(field)
