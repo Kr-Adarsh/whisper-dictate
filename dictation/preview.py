@@ -1,5 +1,6 @@
 """Compact, non-focusing transcript overlay; runs under system Python/GTK."""
 import json
+import os
 from pathlib import Path
 import signal
 import sys
@@ -12,6 +13,10 @@ POSITION_FILE = PROJECT_DIR / ".local" / "run" / "preview-position.json"
 def main():
     sys.path.insert(0, str(PROJECT_DIR))
     from config import config
+    # Wayland compositors like GNOME Mutter ignore keep-above/placement hints
+    # on native clients; XWayland lets the preview stay floating and pinned.
+    if os.environ.get("DISPLAY") and "GDK_BACKEND" not in os.environ:
+        os.environ["GDK_BACKEND"] = "x11"
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
@@ -66,6 +71,11 @@ def main():
     handle = Gtk.EventBox()
     handle.set_visible_window(False)
     handle.set_tooltip_text("Drag preview")
+    handle.add_events(
+        Gdk.EventMask.BUTTON_PRESS_MASK
+        | Gdk.EventMask.BUTTON_RELEASE_MASK
+        | Gdk.EventMask.POINTER_MOTION_MASK
+    )
     grip = Gtk.Label(label="⠿")
     grip.get_style_context().add_class("grip")
     handle.add(grip)
@@ -79,6 +89,7 @@ def main():
     box.pack_start(text, False, False, 0)
     window.add(box)
     dragged = False
+    drag_offset = None
     save_source = idle_source = None
     last_value = ""
 
@@ -94,8 +105,8 @@ def main():
         monitor = monitor or display.get_monitor(0)
         if monitor:
             area = monitor.get_workarea()
-            x, y = saved_position or (area.x + 24,
-                                      area.y + area.height - allocation.height - 24)
+            x, y = saved_position or (area.x + (area.width - allocation.width) // 2,
+                                      area.y + (area.height - allocation.height) // 2)
             window.move(max(area.x, min(x, area.x + area.width - allocation.width)),
                         max(area.y, min(y, area.y + area.height - allocation.height)))
 
@@ -118,10 +129,28 @@ def main():
             save_source = GLib.timeout_add(250, save_position)
 
     def drag(widget, event):
-        nonlocal dragged
+        nonlocal dragged, drag_offset
         if event.button == 1:
             dragged = True
-            window.begin_move_drag(event.button, int(event.x_root), int(event.y_root), event.time)
+            if is_x11:
+                wx, wy = window.get_position()
+                drag_offset = (int(event.x_root) - wx, int(event.y_root) - wy)
+            else:
+                window.begin_move_drag(event.button, int(event.x_root), int(event.y_root), event.time)
+            return True
+        return False
+
+    def drag_motion(widget, event):
+        if drag_offset is not None and is_x11:
+            dx, dy = drag_offset
+            window.move(int(event.x_root) - dx, int(event.y_root) - dy)
+            return True
+        return False
+
+    def drag_end(widget, event):
+        nonlocal drag_offset
+        if event.button == 1 and drag_offset is not None:
+            drag_offset = None
             return True
         return False
 
@@ -135,6 +164,8 @@ def main():
         return False
 
     handle.connect("button-press-event", drag)
+    handle.connect("motion-notify-event", drag_motion)
+    handle.connect("button-release-event", drag_end)
     window.connect("size-allocate", place)
     window.connect("configure-event", moved)
 
@@ -154,6 +185,7 @@ def main():
             request = json.loads(line)
             if request["command"] == "begin":
                 window.show_all()
+                window.set_keep_above(True)
                 GLib.idle_add(fit)
             elif request["command"] == "replace":
                 value = request["text"].strip()
