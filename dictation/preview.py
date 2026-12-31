@@ -1,36 +1,151 @@
-"""Non-focusing live transcript window; runs under system Python/GTK."""
+"""Compact, non-focusing transcript overlay; runs under system Python/GTK."""
 import json
+from pathlib import Path
+import signal
 import sys
 
 
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+POSITION_FILE = PROJECT_DIR / ".local" / "run" / "preview-position.json"
+
+
 def main():
+    sys.path.insert(0, str(PROJECT_DIR))
+    from config import config
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
-    from gi.repository import Gdk, GLib, Gtk
+    from gi.repository import Gdk, GLib, Gtk, Pango
     if not Gtk.init_check()[0]:
         raise RuntimeError("No desktop display is available for the live preview")
+    display = Gdk.Display.get_default()
+    is_x11 = display.__gtype__.name == "GdkX11Display"
+    saved_position = None
+    if is_x11:
+        try:
+            value = json.loads(POSITION_FILE.read_text())
+            if len(value) == 2 and all(type(coordinate) is int for coordinate in value):
+                saved_position = value
+        except (OSError, ValueError, TypeError):
+            pass
+
     window = Gtk.Window(title="Dictation preview")
+    window.set_name("dictation-preview")
     window.set_decorated(False)
+    window.set_resizable(False)
     window.set_accept_focus(False)
     window.set_focus_on_map(False)
     window.set_keep_above(True)
     window.set_skip_taskbar_hint(True)
     window.set_skip_pager_hint(True)
-    window.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
-    window.set_default_size(560, 90)
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-    box.set_border_width(14)
-    caption = Gtk.Label(label="Listening · live preview", xalign=0)
-    caption.get_style_context().add_class("dim-label")
-    text = Gtk.Label(label="Speak to begin…", xalign=0)
+    window.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+    screen = window.get_screen()
+    visual = screen.get_rgba_visual()
+    transparent = visual is not None and screen.is_composited()
+    if transparent:
+        window.set_visual(visual)
+    background = "rgba(26, 29, 34, 0.72)" if transparent else "#1a1d22"
+    glass_background = f"rgba(8, 8, 8, {config.preview_opacity})" if transparent else "#080808"
+    css = Gtk.CssProvider()
+    css.load_from_data(("""
+        #dictation-preview { background: %s; border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; }
+        #dictation-preview label { color: #f0f3f6; font-size: 14px; }
+        #dictation-preview .grip { color: #99a5af; padding: 2px; }
+        #dictation-preview.speaking {
+            background-color: %s;
+            background-image: linear-gradient(140deg, rgba(255,255,255,0.045), rgba(255,255,255,0) 48%%, rgba(255,255,255,0.015));
+            border-color: rgba(255,255,255,0.22);
+            border-radius: 16px;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.10), inset 0 -1px 0 rgba(0,0,0,0.16);
+        }
+        #dictation-preview.speaking label { text-shadow: 0 1px 2px rgba(0,0,0,0.65); }
+    """ % (background, glass_background)).encode())
+    Gtk.StyleContext.add_provider_for_screen(screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    box.set_border_width(10)
+    handle = Gtk.EventBox()
+    handle.set_visible_window(False)
+    handle.set_tooltip_text("Drag preview")
+    grip = Gtk.Label(label="⠿")
+    grip.get_style_context().add_class("grip")
+    handle.add(grip)
+    text = Gtk.Label(label="Listening…", xalign=0, yalign=0)
     text.set_line_wrap(True)
-    text.set_max_width_chars(75)
-    box.pack_start(caption, False, False, 0)
-    box.pack_start(text, True, True, 0)
+    text.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    text.set_ellipsize(Pango.EllipsizeMode.START)
+    text.set_lines(3)
+    text.set_max_width_chars(48)
+    box.pack_start(handle, False, False, 0)
+    box.pack_start(text, False, False, 0)
     window.add(box)
+    dragged = False
+    save_source = idle_source = None
+    last_value = ""
+
+    def fit():
+        size = window.get_preferred_size()[1]
+        window.resize(size.width, size.height)
+        return False
+
+    def place(widget, allocation):
+        if not is_x11 or dragged:
+            return
+        monitor = display.get_monitor_at_point(*saved_position) if saved_position else display.get_primary_monitor()
+        monitor = monitor or display.get_monitor(0)
+        if monitor:
+            area = monitor.get_workarea()
+            x, y = saved_position or (area.x + 24,
+                                      area.y + area.height - allocation.height - 24)
+            window.move(max(area.x, min(x, area.x + area.width - allocation.width)),
+                        max(area.y, min(y, area.y + area.height - allocation.height)))
+
+    def save_position():
+        nonlocal save_source
+        save_source = None
+        if dragged and is_x11:
+            try:
+                POSITION_FILE.parent.mkdir(parents=True, exist_ok=True)
+                POSITION_FILE.write_text(json.dumps(list(window.get_position())))
+            except OSError:
+                pass
+        return False
+
+    def moved(widget, event):
+        nonlocal save_source
+        if dragged and is_x11:
+            if save_source:
+                GLib.source_remove(save_source)
+            save_source = GLib.timeout_add(250, save_position)
+
+    def drag(widget, event):
+        nonlocal dragged
+        if event.button == 1:
+            dragged = True
+            window.begin_move_drag(event.button, int(event.x_root), int(event.y_root), event.time)
+            return True
+        return False
+
+    def idle():
+        nonlocal idle_source
+        idle_source = None
+        window.get_style_context().remove_class("speaking")
+        text.set_width_chars(0)
+        text.set_text("Listening…")
+        GLib.idle_add(fit)
+        return False
+
+    handle.connect("button-press-event", drag)
+    window.connect("size-allocate", place)
+    window.connect("configure-event", moved)
+
+    def finish():
+        Gtk.main_quit()
+        return False
+
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, finish)
 
     def receive(source, condition):
+        nonlocal idle_source, last_value
         line = sys.stdin.readline()
         if not line:
             Gtk.main_quit()
@@ -39,15 +154,21 @@ def main():
             request = json.loads(line)
             if request["command"] == "begin":
                 window.show_all()
-                display = Gdk.Display.get_default()
-                monitor = display.get_primary_monitor() or display.get_monitor(0)
-                if monitor:
-                    area = monitor.get_workarea()
-                    width, height = window.get_size()
-                    window.move(area.x + max(0, (area.width - width) // 2), area.y + area.height - height - 40)
+                GLib.idle_add(fit)
             elif request["command"] == "replace":
                 value = request["text"].strip()
-                text.set_text(("…" + value[-220:]) if len(value) > 220 else value or "Listening…")
+                if value != last_value:
+                    last_value = value
+                    if value:
+                        window.get_style_context().add_class("speaking")
+                    else:
+                        window.get_style_context().remove_class("speaking")
+                    text.set_width_chars(42 if value else 0)
+                    text.set_text(value[-360:] if value else "Listening…")
+                    if idle_source:
+                        GLib.source_remove(idle_source)
+                    idle_source = GLib.timeout_add(2000, idle) if value else None
+                    GLib.idle_add(fit)
             else:
                 raise ValueError("Unknown preview command")
             response = {"ok": True}
@@ -57,7 +178,10 @@ def main():
         return True
 
     GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, receive)
-    Gtk.main()
+    try:
+        Gtk.main()
+    finally:
+        save_position()
 
 
 if __name__ == "__main__":

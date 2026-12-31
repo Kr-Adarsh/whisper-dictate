@@ -39,6 +39,7 @@ class Config:
         self.compute_type = os.environ.get("COMPUTE_TYPE", "auto")
         self.asr_backend = os.environ.get("ASR_BACKEND", "whisper").lower()
         self.output_mode = os.environ.get("ASR_OUTPUT_MODE", "final").lower()
+        self.preview_opacity = max(0.0, min(1.0, float(os.environ.get("PREVIEW_OPACITY", "0.94"))))
         tiny_dir = PROJECT_DIR / ".local" / "tinyasr"
         self.tinyasr_library = Path(os.environ.get("TINYASR_LIBRARY", str(tiny_dir / "libtinyasr.so"))).expanduser()
         self.tinyasr_model = Path(os.environ.get("TINYASR_MODEL", str(tiny_dir / "models" / "en-ru-uk.tzf"))).expanduser()

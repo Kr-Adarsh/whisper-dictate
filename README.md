@@ -89,6 +89,10 @@ Chromium keystroke insertion currently supports ASCII dictation. If recognition 
 
 When inline updates are unavailable, a small preview window shows the evolving transcript while finalized phrases enter the focused input box. The preview does not take keyboard focus and closes when recording stops.
 
+The preview fits one to three lines and shrinks to a listening indicator after two seconds without changed text. Its dark background is translucent when compositing is available, with an opaque fallback for readability. Drag the dotted handle to move it. On X11, the position is remembered in `.local/run/preview-position.json`; the default is the lower-left corner. Native Wayland placement and position restoration depend on the compositor, so absolute placement is only applied on X11.
+
+`PREVIEW_OPACITY=0.94` controls the speaking preview's black surface: lower values are more transparent, `1` is opaque. It leaves the listening indicator unchanged. Changes apply on the next dictation start, without reloading the model. Without desktop compositing, the preview uses a solid black surface.
+
 Inline revisions preserve text outside the dictated range. Once a phrase is fully committed with no unfinished words, its edit guard is released. You can edit manually during the pause; the next spoken words bind to the current field and cursor without rewriting earlier phrases. Editing manually or moving focus/cursor while a draft is still being revised stops inline recording. Accessibility checks and simulated input are not an atomic editor transaction, so inline mode remains experimental. Each backspace is individually checked; corrections do not use an unchecked repeated-backspace command. Finalized insertion still uses the configured `TYPING_METHOD` (`type` by default; explicitly choosing `paste` changes the clipboard).
 
 `--status` reports the effective mode: `live` for inline revisions, `live-preview` for the floating preview, or `final` if neither is available. The last effective mode remains visible after stopping. Startup/fallback reasons are recorded in `.local/run/service.log`.
