@@ -1,4 +1,4 @@
-"""Text validation and the existing Whisper continuation formatting."""
+"""Whisper speech filtering and phrase-continuation formatting."""
 import re
 
 

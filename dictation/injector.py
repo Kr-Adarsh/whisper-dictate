@@ -1,3 +1,4 @@
+"""Shared X11 and Wayland insertion of finalized text."""
 import os
 import shutil
 import subprocess

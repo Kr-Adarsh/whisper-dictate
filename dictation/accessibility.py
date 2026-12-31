@@ -63,7 +63,7 @@ class OwnedText:
                 and self.target.caret() == self.start + len(self.current)
                 and self.target.read() == self.expected())
         except EditInterrupted:
-            raise EditInterrupted("Focus, cursor or text changed; dictation stopped to preserve your edits") from None
+            raise EditInterrupted("Focus, cursor or text changed; inline correction cancelled to preserve your edits") from None
 
     def replace(self, text):
         if text == self.current:
@@ -110,10 +110,13 @@ class AccessibleTarget:
             if not os.environ.get("DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland":
                 raise EditInterrupted("Chromium inline revisions currently require X11")
             attributes = node.get_attributes()
-            if "native-edit-context" in attributes.get("class", "").split():
+            classes = attributes.get("class", "").split()
+            if "xterm-helper-textarea" in classes:
+                raise EditInterrupted("Terminal input uses the live preview and finalized phrases")
+            if "native-edit-context" in classes:
                 raise EditInterrupted("This editor uses a native editing context; using the live preview")
             sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-            from injector import X11Injector
+            from dictation.injector import X11Injector
             self.injector = X11Injector(delay_ms=1, method="type")
             self.contenteditable = attributes.get("tag") not in (None, "input", "textarea")
             if self.contenteditable and "\ufffc" in Atspi.Text.get_text(self.text, 0, -1):

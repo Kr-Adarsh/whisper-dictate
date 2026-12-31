@@ -1,5 +1,5 @@
 """Original Faster-Whisper decoding and Silero phrase segmentation."""
-from dictation.text import format_text_continuation, is_valid_speech
+from .text import format_text_continuation, is_valid_speech
 
 
 class WhisperBackend:
@@ -8,7 +8,7 @@ class WhisperBackend:
     def __init__(self, config):
         import torch
         from faster_whisper import WhisperModel
-        from vad import SileroVADProcessor
+        from .vad import SileroVADProcessor
         self.config = config
         device = ("cuda" if torch.cuda.is_available() else "cpu") if config.device == "auto" else config.device
         compute = ("float16" if device == "cuda" else "int8") if config.compute_type == "auto" else config.compute_type

@@ -1,3 +1,4 @@
+"""Silero speech segmentation for the Faster-Whisper backend."""
 import os
 import urllib.request
 import torch
@@ -113,7 +114,6 @@ class SileroVADProcessor:
                 else:
                     self.silence_samples_count += self.frame_size
 
-                # If natural pause occurs (~0.7s), emit full grammatical phrase
                 if self.silence_samples_count >= self.pause_samples:
                     seg = self._trim_and_build_segment()
                     if seg is not None:
@@ -129,7 +129,6 @@ class SileroVADProcessor:
                     if hasattr(self.model, "reset_states"):
                         self.model.reset_states()
 
-                # If continuous talking reaches max duration, split cleanly
                 elif self.speech_len >= self.max_speech_samples:
                     seg = self._trim_and_build_segment()
                     if seg is not None:
@@ -142,7 +141,6 @@ class SileroVADProcessor:
         return segments
 
     def flush(self):
-        #flusing remaining speech on stop
         if self.is_speech_active:
             seg = self._trim_and_build_segment()
             self.speech_buffer = []

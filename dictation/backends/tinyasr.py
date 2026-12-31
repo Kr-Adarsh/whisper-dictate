@@ -47,7 +47,7 @@ class TinyASRBackend:
         try:
             self.languages = [self.lib.tinyasr_lang(self.model, i).decode() for i in range(self.lib.tinyasr_lang_count(self.model))]
             if config.language == "auto":
-                raise RuntimeError("TinyASR needs an explicit LANGUAGE, e.g. en. Automatic identification is not enabled.")
+                raise RuntimeError("TinyASR needs an explicit tiny_lang, e.g. en. Automatic identification is not enabled.")
             if config.language.lower() not in [lang.lower() for lang in self.languages]:
                 raise RuntimeError(f"Language {config.language!r} is unavailable in this pack: {', '.join(self.languages)}")
             self.lib.tinyasr_set_threads(self.model, config.tinyasr_threads)

@@ -3,14 +3,25 @@ import shutil
 import unittest
 
 from config import config
-from dictation.backends.tinyasr import TinyASRBackend
+from dictation.backends.tinyasr import TinyASRBackend, TinyASRSession, words_text
+
+
+class TinyASREventTests(unittest.TestCase):
+    def test_native_event_normalization(self):
+        self.assertEqual(words_text([{"text": "你"}, {"text": "好", "join": True}]), "你好")
+        events = TinyASRSession.events(b'[{"type":"eou","at":1},{"type":"partial","open":[{"text":"Hello"}],"tail":[{"text":"world"}]}]')
+        self.assertEqual(events, [{"type": "partial", "text": "Hello world"}])
 
 
 @unittest.skipUnless(config.tinyasr_library.is_file() and config.tinyasr_model.is_file(), "Run scripts/setup_tinyasr.py for native tests")
-class NativeTests(unittest.TestCase):
+class TinyASRNativeTests(unittest.TestCase):
+    def setUp(self):
+        self.config = copy.copy(config)
+        self.config.language = config.tiny_lang
+
     def test_silence_and_fresh_sessions(self):
         import numpy as np
-        backend = TinyASRBackend(config)
+        backend = TinyASRBackend(self.config)
         try:
             for _ in range(2):
                 session = backend.new_session()
@@ -23,12 +34,12 @@ class NativeTests(unittest.TestCase):
             backend.close()
 
     def test_explicit_language_required(self):
-        settings = copy.copy(config)
+        settings = copy.copy(self.config)
         settings.language = "auto"
-        with self.assertRaisesRegex(RuntimeError, "explicit LANGUAGE"):
+        with self.assertRaisesRegex(RuntimeError, "explicit tiny_lang"):
             TinyASRBackend(settings)
 
-    @unittest.skipUnless(shutil.which("espeak-ng"), "espeak-ng is optional for synthetic speech testing")
+    @unittest.skipUnless(shutil.which("espeak-ng") and config.tiny_lang == "en", "English synthetic speech testing uses espeak-ng and tiny_lang=en")
     def test_speech_emits_partials_and_commits(self):
         import io
         import subprocess
@@ -39,7 +50,7 @@ class NativeTests(unittest.TestCase):
             rate = wav.getframerate()
             pcm = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32) / 32768
         pcm = np.interp(np.arange(int(len(pcm) * 16000 / rate)) * rate / 16000, np.arange(len(pcm)), pcm).astype(np.float32)
-        backend = TinyASRBackend(config)
+        backend = TinyASRBackend(self.config)
         session = backend.new_session()
         try:
             events = []

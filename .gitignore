@@ -4,3 +4,5 @@ __pycache__/
 context.md
 pvt/
 .local/
+
+# .env is part of working system..

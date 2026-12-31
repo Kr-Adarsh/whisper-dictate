@@ -5,7 +5,7 @@ from pathlib import Path
 import selectors
 import subprocess
 
-from injector import get_injector
+from .injector import get_injector
 
 
 class DesktopHelper:
@@ -98,7 +98,7 @@ class TextOutput:
         self.editor = None
         self.preview = None
         self.injector = None
-        self.disabled = False
+        self.skip_commit = False
         self.mode = "live" if config.output_mode == "live" and supports_live else "final"
         self.pending_live = self.mode == "live"
         if config.args.stdout:
@@ -114,15 +114,19 @@ class TextOutput:
         try:
             self.editor = LiveEditor()
         except Exception as error:
-            print(f"Inline live insertion unavailable: {error}", flush=True)
-            self.open_preview()
-            if self.preview:
-                self.mode = "live-preview"
-            else:
-                self.mode = "final"
-            config = self.config
-            self.injector = get_injector(config.typing_backend, config.typing_delay_ms, config.typing_method)
-            print(f"Output mode: {self.mode}", flush=True)
+            self.fallback(error)
+
+    def fallback(self, error):
+        print(f"Inline live insertion unavailable: {error}", flush=True)
+        if self.editor:
+            self.editor.close()
+            self.editor = None
+        self.pending_live = False
+        self.open_preview()
+        self.mode = "live-preview" if self.preview else "final"
+        config = self.config
+        self.injector = get_injector(config.typing_backend, config.typing_delay_ms, config.typing_method)
+        print(f"Output mode: {self.mode}", flush=True)
 
     def open_preview(self):
         try:
@@ -131,8 +135,13 @@ class TextOutput:
             print(f"Live preview unavailable: {error}. Using finalized phrases.", flush=True)
 
     def consume(self, events):
-        if self.disabled:
-            return
+        if self.skip_commit:
+            for index, event in enumerate(events):
+                if event["type"] == "commit":
+                    self.skip_commit = False
+                    self.transcript = Transcript()
+                    events = events[index + 1:]
+                    break
         visible, committed = self.transcript.update(events)
         if self.pending_live and visible and not self.config.args.stdout:
             self.open_live()
@@ -140,7 +149,8 @@ class TextOutput:
             for event in events:
                 if self.mode == "live" or event["type"] == "commit":
                     print(json.dumps(event, ensure_ascii=False), flush=True)
-        elif self.editor:
+            return
+        if self.editor:
             try:
                 self.editor.replace(visible)
                 if committed and not self.transcript.partial:
@@ -148,15 +158,24 @@ class TextOutput:
                     self.editor = None
                     self.transcript = Transcript()
                     self.pending_live = True
-            except Exception:
-                # Once a range was inserted, never fall back to blind keystrokes.
-                self.disabled = True
-                raise
-        else:
-            if self.preview:
+            except Exception as error:
+                # The failed phrase may already be partly inserted; never replay it.
+                self.skip_commit = bool(self.transcript.partial)
+                committed = []
+                self.fallback(error)
+                print("Leaving the unverified phrase untouched; new phrases will use finalized insertion.", flush=True)
+            else:
+                return
+        if self.preview:
+            try:
                 self.preview.replace(visible)
-            for text in committed:
-                self.injector.type_text(text)
+            except Exception as error:
+                print(f"Live preview unavailable: {error}. Using finalized phrases.", flush=True)
+                self.preview.close()
+                self.preview = None
+                self.mode = "final"
+        for text in committed:
+            self.injector.type_text(text)
 
     def close(self):
         if self.editor:
