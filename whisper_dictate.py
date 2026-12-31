@@ -7,6 +7,9 @@ from config import config
 
 def main():
     config.parse_cli_args()
+    if config.args.doctor:
+        from dictation.doctor import run_doctor
+        sys.exit(run_doctor(config))
     from dictation.service import run
     run(config)
 

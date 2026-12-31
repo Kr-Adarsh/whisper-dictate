@@ -84,6 +84,7 @@ class Config:
         parser.add_argument("--start", action="store_true", help="Start recording if idle")
         parser.add_argument("--stop", action="store_true", help="Stop recording and finish pending text")
         parser.add_argument("--status", action="store_true", help="Show background process status")
+        parser.add_argument("--doctor", action="store_true", help="Check display, typing tools, helpers and dependencies")
         parser.add_argument("--quit", action="store_true", help="Stop recording and unload the background process")
         parser.add_argument("--stdout", action="store_true", help="Print recognition events instead of inserting text (foreground only)")
 
@@ -121,8 +122,8 @@ class Config:
             parser.error("ASR_OUTPUT_MODE must be final or live")
         if self.tinyasr_threads < 1 or self.tinyasr_beam < 1:
             parser.error("TINYASR_THREADS and TINYASR_BEAM must be positive")
-        if sum((args.start, args.stop, args.status, args.quit, args.serve)) > 1:
-            parser.error("Choose only one of --start, --stop, --status, --quit, --serve")
+        if sum((args.start, args.stop, args.status, args.doctor, args.quit, args.serve)) > 1:
+            parser.error("Choose only one of --start, --stop, --status, --doctor, --quit, --serve")
         if args.stdout and not (args.serve or args.no_toggle):
             parser.error("--stdout requires --serve or --no-toggle")
         self.args = args
