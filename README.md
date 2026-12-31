@@ -23,13 +23,15 @@ Whisper streams completed phrases; TinyASR also streams revisable drafts. Both c
 
 Linux, Python 3.9+ and a mic. Tested on X11; Wayland typing depends on your compositor and input tools.
 
+Note: it's highly compatible with x11. As for wayland use the same shortcut key again to exit/stop - esc only works for x11..
+
 ```bash
 git clone https://github.com/Kr-Adarsh/whisper-dictate.git
 cd whisper-dictate
-./install.sh --tinyasr
+./install.sh
 ```
 
-For Faster-Whisper, use `./install.sh` for CPU or `./install.sh --cuda` for NVIDIA, then set `ASR_BACKEND=whisper` in `.env`. Both backends can share the same `.venv`.
+That installs TinyASR only. For Faster-Whisper, use `./install.sh --whisper` for CPU or `./install.sh --whisper-cuda` for NVIDIA, then set `ASR_BACKEND=whisper` in `.env`. Both backends can share the same `.venv`, and `.env` picks which one runs.
 
 TinyASR's models download during setup and stay in `.local/`. Whisper downloads its model on first use. After that, both work offline.
 
@@ -78,6 +80,7 @@ TinyASR's default pack supports English, Russian and Ukrainian. Other packs, thr
 ./whisper_dictate.sh --list-devices  # Find your mic
 ./whisper_dictate.sh --serve         # Load the model without recording
 ./whisper_dictate.sh --quit          # Unload it
+./whisper_dictate.sh --doctor        # status
 ./whisper_dictate.sh --help
 ```
 

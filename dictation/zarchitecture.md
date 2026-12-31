@@ -84,7 +84,7 @@ Upstream auto-detection uses a separate TinyLID model. It isn't wired into this 
 
 Setup uses the upstream revision and file hashes in `scripts/tinyasr.lock.json`, then builds C API version 10 for Python's `ctypes`. Models, source and build files stay in `.local/tinyasr/`; an optional local Rust toolchain stays in `.local/cargo/` and `.local/rustup/`. No download is needed during normal use. Upstream licensing is retained in `.local/tinyasr/source/LICENSE`.
 
-`requirements-tinyasr.txt` contains the shared lightweight Python dependencies. `requirements.txt` adds Faster-Whisper and PyTorch. `install.sh --tinyasr` builds the native backend; the CPU/CUDA installer paths retain Whisper support.
+`requirements-tinyasr.txt` contains the shared lightweight Python dependencies. `requirements.txt` adds Faster-Whisper and PyTorch. `./install.sh` (or `--tinyasr`) installs TinyASR only and builds the native backend; `./install.sh --whisper` and `./install.sh --whisper-cuda` install Faster-Whisper without TinyASR. Both backends can share the same `.venv`, selected by `ASR_BACKEND` in `.env`.
 
 ## Desktop setup
 
