@@ -25,28 +25,37 @@ class X11Injector(BaseInjector):
         clean_text = text.replace("\r", "").replace("\n", " ").strip()
         if not clean_text:
             return
-        clean_text = clean_text + " "
+        self.type_exact(clean_text + " ")
+
+    def type_exact(self, text: str):
+        if not text:
+            return
 
         if self.method == "paste" and self.has_xclip and self.has_xdotool:
-            self._paste_text(clean_text)
+            self._paste_text(text)
         elif self.has_xdotool:
             subprocess.run([
                 "xdotool", "type",
                 "--clearmodifiers",
                 "--delay", str(self.delay_ms),
                 "--",
-                clean_text
-            ])
+                text
+            ], check=True, stdout=subprocess.DEVNULL)
         else:
-            print(f"[xdotool missing]: {clean_text}")
+            raise RuntimeError("xdotool is required for X11 text insertion")
+
+    def backspace(self):
+        subprocess.run(["xdotool", "key", "--clearmodifiers", "BackSpace"], check=True, stdout=subprocess.DEVNULL)
 
     def _paste_text(self, text: str):
         try:
             proc = subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE)
             proc.communicate(input=text.encode("utf-8"))
-            subprocess.run(["xdotool", "key", "--clearmodifiers", "ctrl+v"])
+            if proc.returncode:
+                raise RuntimeError("xclip failed to populate the clipboard")
+            subprocess.run(["xdotool", "key", "--clearmodifiers", "ctrl+v"], check=True)
         except Exception as e:
-            print(f"Paste error: {e}")
+            raise RuntimeError(f"Paste error: {e}") from e
 
 
 class WaylandInjector(BaseInjector):
@@ -63,13 +72,13 @@ class WaylandInjector(BaseInjector):
         clean_text = text.replace("\r", "").replace("\n", " ").strip() + " "
 
         if self.has_wtype:
-            subprocess.run(["wtype", "-d", str(self.delay_ms), clean_text])
+            subprocess.run(["wtype", "-d", str(self.delay_ms), clean_text], check=True)
         elif self.has_ydotool:
-            subprocess.run(["ydotool", "type", "-d", str(self.delay_ms), clean_text])
+            subprocess.run(["ydotool", "type", "-d", str(self.delay_ms), clean_text], check=True)
         elif self.has_xdotool:
-            subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", str(self.delay_ms), "--", clean_text])
+            subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", str(self.delay_ms), "--", clean_text], check=True)
         else:
-            print(f"[No typing tool found]: {clean_text}")
+            raise RuntimeError("No typing tool found; install wtype or ydotool")
 
 
 def get_injector(backend: str = "auto", delay_ms: int = 1, method: str = "type") -> BaseInjector:

@@ -1,26 +1,165 @@
-"""Insert finalized recognition events into the focused input."""
+"""Finalized insertion and guarded revisions of the current live dictation."""
 import json
+import os
+from pathlib import Path
+import selectors
+import subprocess
 
 from injector import get_injector
 
 
-class TextOutput:
-    mode = "final"
+class DesktopHelper:
+    def __init__(self, filename, env=None):
+        helper = Path(__file__).with_name(filename)
+        self.process = subprocess.Popen(["/usr/bin/python3", "-u", "-B", str(helper)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, env=env)
+        try:
+            self.request({"command": "begin", "progress": True}, timeout=1.5)
+        except Exception:
+            self.close()
+            raise
 
-    def __init__(self, config, supports_live):
-        self.config = config
-        self.injector = None
-        if not config.args.stdout:
-            self.injector = get_injector(config.typing_backend, config.typing_delay_ms, config.typing_method)
+    def request(self, request, timeout=3):
+        self.process.stdin.write((json.dumps(request) + "\n").encode())
+        self.process.stdin.flush()
+        with selectors.DefaultSelector() as selector:
+            selector.register(self.process.stdout, selectors.EVENT_READ)
+            while True:
+                if not selector.select(timeout):
+                    raise RuntimeError("Desktop helper stopped responding")
+                line = self.process.stdout.readline()
+                if not line:
+                    self.process.wait(timeout=1)
+                    detail = self.process.stderr.read().decode("utf-8", "replace").strip()
+                    if "accessibility bus" in detail:
+                        raise RuntimeError("The desktop accessibility bus is unavailable")
+                    raise RuntimeError(detail[-500:] or "Desktop helper exited before responding")
+                try:
+                    response = json.loads(line)
+                except json.JSONDecodeError:
+                    raise RuntimeError("Desktop helper returned an invalid response") from None
+                if not response.get("progress"):
+                    break
+        if not response.get("ok"):
+            raise RuntimeError(response.get("error", "Accessibility unavailable"))
 
-    def consume(self, events):
-        for event in events:
-            if event["type"] != "commit":
-                continue
-            if self.config.args.stdout:
-                print(json.dumps(event, ensure_ascii=False), flush=True)
-            else:
-                self.injector.type_text(event["text"])
+    def replace(self, text):
+        self.request({"command": "replace", "text": text})
 
     def close(self):
-        pass
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
+            stream.close()
+
+
+class LiveEditor(DesktopHelper):
+    def __init__(self):
+        super().__init__("accessibility.py")
+
+
+class LivePreview(DesktopHelper):
+    def __init__(self):
+        env = os.environ.copy()
+        env["NO_AT_BRIDGE"] = "1"
+        env["GIO_USE_VFS"] = "local"
+        super().__init__("preview.py", env=env)
+
+
+class Transcript:
+    """Build one visible snapshot from a batch of partial/commit events."""
+    def __init__(self):
+        self.committed = ""
+        self.partial = ""
+
+    def update(self, events):
+        added = []
+        for event in events:
+            text = event["text"].replace("\r", " ").replace("\n", " ").strip()
+            if event["type"] == "commit":
+                if text:
+                    self.committed += text + " "
+                    added.append(text)
+                self.partial = ""
+            elif event["type"] == "partial":
+                self.partial = text
+        return self.committed + self.partial, added
+
+
+class TextOutput:
+    def __init__(self, config, supports_live):
+        self.config = config
+        self.transcript = Transcript()
+        self.editor = None
+        self.preview = None
+        self.injector = None
+        self.disabled = False
+        self.mode = "live" if config.output_mode == "live" and supports_live else "final"
+        self.pending_live = self.mode == "live"
+        if config.args.stdout:
+            return
+        if not self.pending_live:
+            if supports_live:
+                self.open_preview()
+            self.injector = get_injector(config.typing_backend, config.typing_delay_ms, config.typing_method)
+        print(f"Output mode: {self.mode}", flush=True)
+
+    def open_live(self):
+        self.pending_live = False
+        try:
+            self.editor = LiveEditor()
+        except Exception as error:
+            print(f"Inline live insertion unavailable: {error}", flush=True)
+            self.open_preview()
+            if self.preview:
+                self.mode = "live-preview"
+            else:
+                self.mode = "final"
+            config = self.config
+            self.injector = get_injector(config.typing_backend, config.typing_delay_ms, config.typing_method)
+            print(f"Output mode: {self.mode}", flush=True)
+
+    def open_preview(self):
+        try:
+            self.preview = LivePreview()
+        except Exception as error:
+            print(f"Live preview unavailable: {error}. Using finalized phrases.", flush=True)
+
+    def consume(self, events):
+        if self.disabled:
+            return
+        visible, committed = self.transcript.update(events)
+        if self.pending_live and visible and not self.config.args.stdout:
+            self.open_live()
+        if self.config.args.stdout:
+            for event in events:
+                if self.mode == "live" or event["type"] == "commit":
+                    print(json.dumps(event, ensure_ascii=False), flush=True)
+        elif self.editor:
+            try:
+                self.editor.replace(visible)
+                if committed and not self.transcript.partial:
+                    self.editor.close()
+                    self.editor = None
+                    self.transcript = Transcript()
+                    self.pending_live = True
+            except Exception:
+                # Once a range was inserted, never fall back to blind keystrokes.
+                self.disabled = True
+                raise
+        else:
+            if self.preview:
+                self.preview.replace(visible)
+            for text in committed:
+                self.injector.type_text(text)
+
+    def close(self):
+        if self.editor:
+            self.editor.close()
+        if self.preview:
+            self.preview.close()

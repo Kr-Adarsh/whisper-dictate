@@ -1,151 +1,152 @@
 # Whisper Dictate (Linux)
 
-Offline, fast, simple, system-wide speech-to-text for Linux using Faster-Whisper and Silero VAD.
+Offline, system-wide dictation. Press your shortcut, speak into the focused text field, and press it again or ESC to stop. The selected model stays loaded between recordings; the microphone closes when dictation stops.
 
-Press a shortcut, speak, and the text is typed directly into whatever text field you are focused on.
-Runs fully locally on your machine. No cloud, no API keys, no telemetry.
+Choose TinyASR for streaming recognition or Faster-Whisper for the original phrase-based pipeline. Audio stays in memory. Normal TinyASR use needs no network after setup.
 
 [![Demo GIF](whisper_demo.GIF)](https://www.youtube.com/watch?v=5lCzA79Nh_I?si=n5zIrvNtfmzjpADw)
 
----
+## Setup
 
-## Features
-
-- Offline speech-to-text (runs fully locally)
-- Works in any app / text box
-- Silero VAD: cuts audio on natural pauses (no more cut-off words)
-- Fast in-memory transcription (faster-whisper int8 CPU / cuda GPU)
-- Zero word loss on exit (flushes remaining speech when you stop)
-- Single-shortcut toggle (press once to start, press again or ESC to stop)
-- Works great with Indian dialect / conversational English
-- Simple global keyboard shortcut
-- Privacy-friendly
-
----
-
-## Requirements
-
-- Linux (tested on Ubuntu, should work on most distros)
-- Python 3.9+
-- Microphone
-- Optional: NVIDIA GPU with drivers for faster transcription (CPU is already fast with INT8)
-
----
-
-## Project Structure
-
-```text
-.
-├── config.py            # Simple config parser (.env & flags)
-├── vad.py               # Silero VAD pause detection
-├── injector.py          # xdotool / clipboard text typing
-├── whisper_dictate.py   # Main dictation logic
-├── whisper_dictate.sh   # Launcher script (point your shortcut here)
-├── .env                 # Optional custom settings
-├── change_log.md        # What changed
-├── install.sh           # Cross-distro installer
-├── requirements.txt     # Python dependencies
-└── README.md            # Documentation
-```
-
----
-
-## Installation
-
-Clone the repository and run the installer:
+Linux, Python 3.9+, and a microphone are required. The existing `.venv` is reused.
 
 ```bash
-git clone https://github.com/Kr-Adarsh/whisper-dictate.git
-cd whisper-dictate
-chmod +x install.sh whisper_dictate.sh
-./install.sh
+./install.sh --tinyasr  # Lightweight Python dependencies + local native build
+./install.sh           # Original CPU Whisper setup
+./install.sh --cuda    # Original CUDA Whisper setup
 ```
 
-### Installer options:
-```bash 
-./install.sh          # CPU install (default, fast int8)
-./install.sh --cuda   # CUDA-enabled PyTorch (for NVIDIA GPU)
-./install.sh --help   # Show help
-```
-
----
-
-## Run Dictation (Manual Test)
+For an already installed project, add TinyASR with:
 
 ```bash
-cd whisper-dictate
-./whisper_dictate.sh
+.venv/bin/python scripts/setup_tinyasr.py --install-rust
 ```
 
-Usage:
-- Click inside any text field
-- Start speaking
-- When you pause, text gets typed
-- Press ESC (or trigger the shortcut again) to stop
+This downloads only the pinned upstream Rust sources, the English/Russian/Ukrainian pack, and Silero VAD. Files are verified against the pinned Git blob hashes. The C API is built as a shared library for Python's built-in `ctypes`; no unofficial Python binding is required. If Cargo is missing, `--install-rust` installs a toolchain inside `.local/`, without changing your shell or system Rust. A compiler/linker is required (`build-essential` on Ubuntu, included by `install.sh`).
 
----
+Sources, build output, and models live in ignored `.local/`. The model files stay on disk; the background process keeps the selected model in RAM. Rebooting or quitting unloads RAM, but does not require downloading again. TinyASR and its models retain the upstream Apache-2.0 license in `.local/tinyasr/source/LICENSE`.
 
-## Set Global Keyboard Shortcut (GNOME)
+## Daily use
 
-1. Open Settings → Keyboard → Shortcuts
-2. Add a Custom Shortcut (like mine's `ctrl+super+G` or `ctrl+G`)
-
-```text
-Name:
-    Whisper Dictation
-
-Command:
-    /home/yourusername/path/to/whisper-dictate/whisper_dictate.sh
-
-Shortcut:
-    Ctrl + Alt + G
-```
-
-After this:
-- Press shortcut to start dictating (you'll hear a start beep)
-- Press the shortcut again (or press ESC) to stop and finish typing
-
----
-
-## Configuration (Optional)
-
-You can tweak settings in `.env` or pass CLI flags:
+Keep your desktop shortcut pointed at the same launcher:
 
 ```bash
-# Model options: tiny, base, small, medium
-WHISPER_MODEL=base
+/path/to/whisper-dictate/whisper_dictate.sh
+```
 
-# Language (en, auto, etc.)
+The first invocation starts the background process and recording. Further invocations toggle recording. Stopping finishes pending text and leaves the model ready.
+
+```bash
+./whisper_dictate.sh --status  # Ready or recording, backend and output mode
+./whisper_dictate.sh --start   # Start if idle
+./whisper_dictate.sh --stop    # Finish recording, keep model loaded
+./whisper_dictate.sh --quit    # Finish recording and unload the process
+./whisper_dictate.sh --serve   # Keep model ready in a terminal; mic initially off
+./whisper_dictate.sh --no-toggle  # One foreground recording, exit when stopped
+./whisper_dictate.sh --list-devices
+```
+
+To preload at login, add the absolute launcher path followed by `--serve` to your desktop's Startup Applications. ESC is handled by `pynput`; on desktops that restrict global keyboard events, use the shortcut or `--stop`.
+
+Stop any instance of the old application before the first run of this version. Runtime socket/lock files and startup errors live in `.local/run/`; inspect `service.log` if startup fails. Dictated text and audio are not saved by the background process.
+
+## Compare output modes
+
+Set the defaults in `.env`:
+
+```dotenv
+ASR_BACKEND=tinyasr
+ASR_OUTPUT_MODE=live
 LANGUAGE=en
-
-# Pause in seconds to trigger typing
-PAUSE_THRESHOLD_SECONDS=0.65
-
-# Sound alerts on start/stop
-SOUND_ALERTS=true
+TINYASR_THREADS=2
+TINYASR_BEAM=4
+WHISPER_MODEL=small
 ```
 
-Or run with flags:
+Or choose a mode when starting the next recording:
+
 ```bash
-./whisper_dictate.sh --list-devices     # List your mics
-./whisper_dictate.sh --model small      # Use a specific model
-./whisper_dictate.sh --language auto    # Auto-detect language
+./whisper_dictate.sh --output-mode live
+# Stop with ESC or the shortcut, then try:
+./whisper_dictate.sh --output-mode final
 ```
 
----
+`final` shows TinyASR's evolving words in a small preview and inserts only committed phrases using your existing X11/Wayland typing backend. TinyASR processes audio while you speak, so it does not wait for the old VAD to produce a complete phrase before beginning recognition. Sentence completion still takes time; committed text is not guaranteed to appear at every short hesitation. Whisper retains finalized insertion without a streaming preview.
 
-## Troubleshooting
+`live` shows tentative words while you speak, allowing later corrections without changing recognition settings. Supported GTK fields use native text edits. Supported Chromium/Electron fields on X11 use keystrokes to replace the changed range, retaining unchanged words on either side. The helper checks text, focus, caret, and selection before each deletion and insertion chunk and verifies the result before proceeding. It never selects text or uses clipboard paste, preserving both the regular clipboard and Linux's middle-click selection buffer.
 
-| Issue | Solution |
-| :--- | :--- |
-| **No text is typed** | 1. Ensure a text field is focused (cursor is active).<br>2. Test `xdotool` manually:<br>`xdotool type "hello"` |
-| **Microphone not detected** | 1. Run `./whisper_dictate.sh --list-devices`<br>2. Check sound settings in Linux. |
-| **GPU not being used** | 1. Ensure NVIDIA drivers are installed (`nvidia-smi`).<br>2. Re-run `./install.sh --cuda`. |
-| **Still having Issues?** | c'mon dude, you're linux user. (^^) |
+Pending recognition updates are combined before typing, keeping every committed phrase and the latest partial instead of replaying obsolete drafts. Long corrections report confirmed progress so they are not cut off by a fixed total timeout; a helper that stops responding still fails safely.
 
----
-## Dev Notes:
+Structured Chromium inputs such as VS Code's Codex chat use the active paragraph's text and caret, while focus and selection remain checked on the enclosing field. Placeholder decorations are excluded from text offsets. Editors without a single accessible active paragraph, or containing unsupported embedded objects, use the preview fallback before insertion.
 
-*Long time ago, i only knew basics and thus built a simpler pretty direct version of `Whisper` but as i explored and learned more and more vad, stt, tts, etc.. i kept on upgrading this appn locally for my own use.. and honestly had forgotten to push for a long time ;p Anyways, here's `whisper-dictatev2`, it's quite fast, stable and works great (atleast for me), also i've resolved all the previous bugs and cache issues and have made a few more changes before pushing, to make it a lil more generic for others sys. That's it, all the controllers are in .env, feel free to edit em and use it how you'd like.. peace.*
+The live text field is chosen when the first words arrive, allowing focus to settle after launching from a shortcut or terminal. Empty, unchanged results do not run edit checks. The helper requests Chromium's accessibility tree automatically. If a VS Code version still exposes only its window/frame, save your work, fully quit VS Code, then launch it with `code --force-renderer-accessibility /path/to/whisper-dictate`. Some Linux setups also need VS Code's `editor.accessibilitySupport` setting set to `on`.
+
+Chromium keystroke insertion currently supports ASCII dictation. If recognition produces an unsupported character, inline dictation stops before that correction rather than dropping characters. GTK native insertion supports Unicode. Chromium fields containing supplementary Unicode characters such as emoji use the preview fallback because their accessibility offsets are unreliable in testing.
+
+When inline updates are unavailable, a small preview window shows the evolving transcript while finalized phrases enter the focused input box. The preview does not take keyboard focus and closes when recording stops.
+
+Inline revisions preserve text outside the dictated range. Once a phrase is fully committed with no unfinished words, its edit guard is released. You can edit manually during the pause; the next spoken words bind to the current field and cursor without rewriting earlier phrases. Editing manually or moving focus/cursor while a draft is still being revised stops inline recording. Accessibility checks and simulated input are not an atomic editor transaction, so inline mode remains experimental. Each backspace is individually checked; corrections do not use an unchecked repeated-backspace command. Finalized insertion still uses the configured `TYPING_METHOD` (`type` by default; explicitly choosing `paste` changes the clipboard).
+
+`--status` reports the effective mode: `live` for inline revisions, `live-preview` for the floating preview, or `final` if neither is available. The last effective mode remains visible after stopping. Startup/fallback reasons are recorded in `.local/run/service.log`.
+
+On Ubuntu, the preview uses system packages `python3-gi` and `gir1.2-gtk-3.0`; inline revisions also use `gir1.2-atspi-2.0`. Helpers run under `/usr/bin/python3`, outside the project venv. If a GUI preview cannot start, finalized insertion remains available. The preview does not require a working accessibility bus.
+
+For a recognition-only test that prints events without typing into another app:
+
+```bash
+./whisper_dictate.sh --quit
+./whisper_dictate.sh --no-toggle --stdout --output-mode live
+```
+
+Compare responsiveness, final words, punctuation, and correction behavior using the same spoken passages. Synthetic speech tests verify the adapter, not accuracy on your accent. Whisper supports finalized output; requesting live mode with Whisper uses finalized output.
+
+## Switching backends
+
+Changing the output mode takes effect on the next recording. Changing the backend, model, language, thread count, or other model settings requires restarting the background process:
+
+```bash
+./whisper_dictate.sh --quit
+./whisper_dictate.sh --backend whisper --output-mode final
+```
+
+For a permanent switch, set `ASR_BACKEND=whisper` in `.env`. Whisper retains CPU/CUDA selection, prompt context, confidence filters, and the existing Silero pre/post-roll behavior. `WHISPER_MODEL`, `DEVICE`, `COMPUTE_TYPE`, `INITIAL_PROMPT`, and the old VAD thresholds apply to Whisper. TinyASR uses its own speech detection, punctuation, and streaming context; it does not interpret Whisper prompts or confidence thresholds.
+
+TinyASR requires an explicit supported language. Automatic language identification is not included in this integration. To use another language pack, run setup with `--model-pack NAME`, then set `LANGUAGE` and `TINYASR_MODEL` in `.env`. Available pack names are listed if setup receives an unknown name. Optional path overrides: `TINYASR_LIBRARY`, `TINYASR_MODEL`, and `TINYASR_VAD`.
+
+## Where things live
+
+```text
+whisper_dictate.py              CLI entry point
+whisper_dictate.sh              Shortcut launcher; activates .venv
+config.py                      .env settings and CLI arguments
+injector.py                    Existing finalized X11/Wayland insertion
+vad.py                         Existing Whisper Silero segmentation
+
+dictation/
+  service.py                   Background lifetime and shortcut commands
+  session.py                   Microphone, recognition worker, output worker
+  output.py                    Partial/committed text and output-mode selection
+  accessibility.py             Guarded live edits through system AT-SPI
+  preview.py                   Non-focusing live transcript window
+  text.py                      Existing Whisper text validation/formatting
+  backends/
+    tinyasr.py                 Upstream C API binding and streaming events
+    whisper.py                 Original Faster-Whisper decoding
+
+scripts/
+  setup_tinyasr.py              One-time native build and model setup
+  tinyasr.lock.json             Upstream revision and file integrity hashes
+
+tests/                         Output, lifecycle and optional native smoke tests
+.local/                        Ignored models, toolchain, build and runtime files
+```
+
+## Checks
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+Tests do not open the microphone or type into desktop apps. Native tests are skipped until TinyASR is built; synthetic speech testing additionally uses `espeak-ng` when available. Service tests need permission to bind a local Unix socket.
 
 *~Kr-Adarsh*
