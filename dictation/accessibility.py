@@ -98,10 +98,13 @@ class AccessibleTarget:
         if "chromium" in toolkit:
             if not os.environ.get("DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland":
                 raise EditInterrupted("Chromium inline revisions currently require X11")
+            attributes = node.get_attributes()
+            if "native-edit-context" in attributes.get("class", "").split():
+                raise EditInterrupted("This editor uses a native editing context; using the live preview")
             sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
             from injector import X11Injector
             self.injector = X11Injector(delay_ms=1, method="type")
-            self.contenteditable = node.get_attributes().get("tag") not in (None, "input", "textarea")
+            self.contenteditable = attributes.get("tag") not in (None, "input", "textarea")
             if self.contenteditable and "\ufffc" in Atspi.Text.get_text(self.text, 0, -1):
                 self.paragraph = active_paragraph(node, Atspi)
                 self.text = self.paragraph.get_text_iface()

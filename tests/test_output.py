@@ -1,4 +1,5 @@
 import unittest
+import os
 
 from dictation.accessibility import AccessibleTarget, EditInterrupted, OwnedText, active_paragraph
 from dictation.backends.tinyasr import TinyASRSession, words_text
@@ -24,6 +25,16 @@ class Field:
 
 
 class OutputTests(unittest.TestCase):
+    def test_native_editor_context_is_rejected_before_any_typing(self):
+        node, atspi = Mock(), Mock()
+        node.get_toolkit_name.return_value = "chromium"
+        node.get_attributes.return_value = {"tag": "div", "class": "native-edit-context"}
+        with patch.dict(os.environ, {"DISPLAY": ":test", "XDG_SESSION_TYPE": "x11"}), patch("injector.X11Injector") as injector:
+            with self.assertRaisesRegex(EditInterrupted, "native editing context"):
+                AccessibleTarget(node, atspi)
+            injector.assert_not_called()
+            atspi.Text.get_text.assert_not_called()
+
     def test_structured_editor_uses_only_the_paragraph_with_the_caret(self):
         field, atspi = Mock(), Mock()
         paragraphs = [Mock(), Mock(), Mock()]

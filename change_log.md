@@ -15,6 +15,7 @@
 - Let confirmed editing progress renew the helper timeout, preventing long corrections from being killed midway through deletion; verify focus between bounded insertion chunks.
 - Show TinyASR's live preview in `final` mode while inserting only committed phrases.
 - Release the inline edit guard after a fully committed phrase, allowing manual edits between phrases and rebinding at the next spoken words.
+- Use preview and finalized insertion for VS Code's native editor input, preventing verification shutdowns after the first words.
 - Moved runtime code into `dictation/`, with separate backend adapters and a short CLI entry point.
 - Added project-local setup, lightweight TinyASR requirements, and lifecycle/output/native checks.
 

@@ -79,6 +79,8 @@ Pending recognition updates are combined before typing, keeping every committed 
 
 Structured Chromium inputs such as VS Code's Codex chat use the active paragraph's text and caret, while focus and selection remain checked on the enclosing field. Placeholder decorations are excluded from text offsets. Editors without a single accessible active paragraph, or containing unsupported embedded objects, use the preview fallback before insertion.
 
+VS Code's native file editor uses an EditContext input whose accessible text does not reliably reflect the document. It uses the live preview and finalized insertion, selected before any inline typing. Chat fields with verifiable text retain inline revisions.
+
 The live text field is chosen when the first words arrive, allowing focus to settle after launching from a shortcut or terminal. Empty, unchanged results do not run edit checks. The helper requests Chromium's accessibility tree automatically. If a VS Code version still exposes only its window/frame, save your work, fully quit VS Code, then launch it with `code --force-renderer-accessibility /path/to/whisper-dictate`. Some Linux setups also need VS Code's `editor.accessibilitySupport` setting set to `on`.
 
 Chromium keystroke insertion currently supports ASCII dictation. If recognition produces an unsupported character, inline dictation stops before that correction rather than dropping characters. GTK native insertion supports Unicode. Chromium fields containing supplementary Unicode characters such as emoji use the preview fallback because their accessibility offsets are unreliable in testing.
