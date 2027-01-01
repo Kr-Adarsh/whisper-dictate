@@ -22,6 +22,8 @@ class TinyASRBackend:
             if not path.is_file():
                 raise RuntimeError(f"Missing TinyASR file: {path}. Run: python3 scripts/setup_tinyasr.py --install-rust")
         self.lib = C.CDLL(str(config.tinyasr_library.resolve()))
+        if not hasattr(self.lib, "tinyasr_session_set_pause"):
+            raise RuntimeError("Rebuild TinyASR with: python3 scripts/setup_tinyasr.py --install-rust")
         signatures = {
             "tinyasr_version": (C.c_uint32, []),
             "tinyasr_load_file": (C.c_void_p, [C.c_char_p, C.c_char_p, C.c_void_p, C.c_size_t]),
@@ -31,6 +33,7 @@ class TinyASRBackend:
             "tinyasr_lang": (C.c_char_p, [C.c_void_p, C.c_uint32]),
             "tinyasr_session_new": (C.c_void_p, [C.c_void_p, C.c_char_p, C.c_void_p, C.c_uint32, C.c_int, C.c_void_p, C.c_size_t]),
             "tinyasr_session_push": (C.c_char_p, [C.c_void_p, C.POINTER(C.c_float), C.c_size_t]),
+            "tinyasr_session_set_pause": (None, [C.c_void_p, C.c_float]),
             "tinyasr_session_finish": (C.c_char_p, [C.c_void_p]),
             "tinyasr_session_free": (None, [C.c_void_p]),
         }
@@ -72,6 +75,7 @@ class TinyASRSession:
         self.session = backend.lib.tinyasr_session_new(backend.model, backend.config.language.encode(), None, backend.config.tinyasr_beam, 0, error, len(error))
         if not self.session:
             raise RuntimeError(error.value.decode("utf-8", "replace"))
+        backend.lib.tinyasr_session_set_pause(self.session, backend.config.tinyasr_pause_seconds)
 
     @staticmethod
     def events(raw):
@@ -82,6 +86,8 @@ class TinyASRSession:
                 result.append({"type": kind, "text": words_text(event["words"])})
             elif kind == "partial":
                 result.append({"type": kind, "text": words_text(event["open"] + event["tail"])})
+            elif kind == "pause":
+                result.append({"type": "boundary", "text": ""})
             elif kind == "replace":
                 # tinypar is deliberately not loaded: it can rewrite finalized text.
                 raise RuntimeError("Unexpected replacement of committed TinyASR text")

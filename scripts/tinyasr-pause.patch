@@ -1,0 +1,91 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -126,6 +126,7 @@
+ pub enum Event {
+     /// Final words, after all earlier ones; they never change.
+     Commit(Vec<Word>),
++    Pause,
+     /// Replaces all committed words of the session (emitted at `finish` when `tinypar` is loaded, formatted with full context).
+     Replace(Vec<Word>),
+     /// The words not final yet, replacing the previous `Partial`: `open` from the full-context re-decode, `tail` from
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -65,6 +65,7 @@
+     full_at: i64,
+     full_dirty: bool,
+     quiet: i64,
++    pause_frames: i64,
+     vbuf: Vec<f32>,
+     vst: VadState,
+     v_on: bool,
+@@ -117,6 +118,7 @@
+             full_at: 0,
+             full_dirty: false,
+             quiet: 0,
++            pause_frames: 75,
+             vbuf: Vec::new(),
+             vst: VadState::new(),
+             v_on: false,
+@@ -141,6 +143,14 @@
+             committed: Vec::new(),
+             ctx_graph: None,
+         })
++    }
++
++    pub fn set_pause(&mut self, seconds: f32) {
++        self.pause_frames = if seconds > 0.0 && seconds.is_finite() {
++            ((seconds * 25.0).ceil() as i64).max(12)
++        } else {
++            75
++        };
+     }
+ 
+     /// Bias full-context re-decodes toward rare / OOV words automatically extracted from prioritized raw text sources
+@@ -487,12 +497,14 @@
+             self.open0 = self.pos - FR;
+             self.ctx_len = 0;
+             self.trim();
++            self.ev.push(Event::Pause);
+             return;
+         };
+         if !is_end(&last.w, &self.m.asr.langs[self.lang]) {
+             last.w = crate::compat::cat_char(trim_trail(&last.w, &self.m.asr.langs[self.lang]), end_mark(&self.m.asr.langs[self.lang]));
+         }
+         self.freeze(self.open.len(), self.pos - FR, 0);
++        self.ev.push(Event::Pause);
+     }
+ 
+     /// End of audio with the last sentence open: if it ends with no mark or a plain full stop, the end-of-turn head
+@@ -593,7 +605,7 @@
+                 if end {
+                     self.end_sentence();
+                 }
+-            } else if q == if head { 75 } else { 40 } {
++            } else if q >= if head { self.pause_frames } else { self.pause_frames.min(40) } {
+                 self.end_sentence();
+             }
+             self.quiet = q - 1;
+--- a/src/ffi.rs
++++ b/src/ffi.rs
+@@ -158,6 +158,7 @@
+             o.push(',');
+         }
+         match e {
++            Event::Pause => o.push_str("{\"type\":\"pause\"}"),
+             Event::Commit(w) => {
+                 o.push_str("{\"type\":\"commit\",\"words\":");
+                 words(w, &mut o);
+@@ -436,6 +437,13 @@
+     }
+ }
+ 
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn tinyasr_session_set_pause(s: *mut CSession, seconds: f32) {
++    if let Some(s) = unsafe { s.as_mut() } {
++        s.s.set_pause(seconds);
++    }
++}
++
+ /// Feed n samples (16 kHz); returns the events (JSON array).
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn tinyasr_session_push(s: *mut CSession, pcm: *const f32, n: usize) -> *const c_char {

@@ -20,14 +20,40 @@ def focused_window():
     return subprocess.check_output(["xdotool", "getwindowfocus"], stderr=subprocess.DEVNULL, text=True, timeout=0.5).strip()
 
 
-def focused_nodes(collection, Atspi, editable=False):
+def focused_nodes(collection, Atspi):
     states = [Atspi.StateType.FOCUSED]
-    if editable:
-        states.append(Atspi.StateType.EDITABLE)
     rule = Atspi.MatchRule.new(Atspi.StateSet.new(states), Atspi.CollectionMatchType.ALL,
                               {}, Atspi.CollectionMatchType.ALL, [], Atspi.CollectionMatchType.ALL,
                               [], Atspi.CollectionMatchType.ALL, False)
-    return Atspi.Collection.get_matches(collection, rule, Atspi.CollectionSortOrder.CANONICAL, 2, True)
+    # Chrome retains focused flags in inactive windows.
+    matches = Atspi.Collection.get_matches(collection, rule, Atspi.CollectionSortOrder.CANONICAL, 0, True)
+    matches = [node for node in matches if in_active_window(node, Atspi)]
+    if len(matches) > 1 and "chromium" in matches[0].get_toolkit_name().lower():
+        # Browser controls take focus away from the page, whose focused flag can linger.
+        browser_controls = [node for node in matches if not in_web_document(node, Atspi)]
+        if browser_controls:
+            matches = browser_controls
+    return matches
+
+
+def in_web_document(node, Atspi):
+    while node is not None and node.get_role() != Atspi.Role.APPLICATION:
+        if node.get_role() == Atspi.Role.DOCUMENT_WEB:
+            return True
+        node = node.get_parent()
+    return False
+
+
+def in_active_window(node, Atspi):
+    while node is not None:
+        role = node.get_role()
+        if role in (Atspi.Role.FRAME, Atspi.Role.DIALOG, Atspi.Role.WINDOW):
+            node.clear_cache()
+            return node.get_state_set().contains(Atspi.StateType.ACTIVE)
+        if role == Atspi.Role.APPLICATION:
+            break
+        node = node.get_parent()
+    return False
 
 
 def active_paragraph(node, Atspi):
@@ -226,7 +252,7 @@ class AccessibleTarget:
             self.wait_for(lambda: self.caret() == offset)
 
 
-def focused_target(Atspi):
+def focused_field(Atspi):
     desktop = Atspi.get_desktop(0)
     active_pid = None
     if os.environ.get("DISPLAY") and os.environ.get("XDG_SESSION_TYPE") != "wayland":
@@ -243,27 +269,50 @@ def focused_target(Atspi):
             collection = app.get_collection_iface()
             if collection is None:
                 continue
-            matches = focused_nodes(collection, Atspi, editable=True)
+            matches = focused_nodes(collection, Atspi)
             if not matches and "chromium" in app.get_toolkit_name().lower():
+                if not active_pid and not any(in_active_window(app.get_child_at_index(child), Atspi)
+                                              for child in range(app.get_child_count())):
+                    continue
                 # Chromium enables its web accessibility tree on this request.
                 for child in range(app.get_child_count()):
                     app.get_child_at_index(child).get_attributes()
                 deadline = time.monotonic() + 0.5
                 while not matches and time.monotonic() < deadline:
                     time.sleep(0.05)
-                    matches = focused_nodes(collection, Atspi, editable=True)
+                    matches = focused_nodes(collection, Atspi)
             if matches:
                 if len(matches) != 1:
                     raise EditInterrupted("The application reports multiple focused text fields")
                 node = matches[0]
                 if node.get_role() == Atspi.Role.PASSWORD_TEXT:
                     raise EditInterrupted("Live mode is unavailable in password fields")
-                return AccessibleTarget(node, Atspi)
+                return node
         except EditInterrupted:
             raise
         except Exception:
             continue
     raise EditInterrupted("Focused field is not accessible; using finalized phrases")
+
+
+def focused_target(Atspi):
+    node = focused_field(Atspi)
+    node.clear_cache()
+    if not node.get_state_set().contains(Atspi.StateType.EDITABLE):
+        raise EditInterrupted("Focused control is not editable; using finalized phrases")
+    return AccessibleTarget(node, Atspi)
+
+
+def can_type(Atspi):
+    try:
+        node = focused_field(Atspi)
+        node.clear_cache()
+        states = node.get_state_set()
+        return (states.contains(Atspi.StateType.FOCUSED)
+                and not states.contains(Atspi.StateType.DEFUNCT)
+                and (states.contains(Atspi.StateType.EDITABLE) or node.get_role() == Atspi.Role.TERMINAL))
+    except EditInterrupted:
+        return False
 
 
 def main():
@@ -276,6 +325,9 @@ def main():
     for line in sys.stdin:
         try:
             request = json.loads(line)
+            if request["command"] == "focus":
+                print(json.dumps({"ok": True, "editable": can_type(Atspi)}), flush=True)
+                continue
             if request["command"] == "begin":
                 target = focused_target(Atspi)
                 if request.get("progress"):

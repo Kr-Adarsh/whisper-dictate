@@ -1,4 +1,5 @@
 import os
+import math
 import sys
 import argparse
 from pathlib import Path
@@ -51,6 +52,7 @@ class Config:
         self.tinyasr_vad = Path(os.environ.get("TINYASR_VAD", str(tiny_dir / "models" / "silero_vad.onnx"))).expanduser()
         self.tinyasr_threads = int(os.environ.get("TINYASR_THREADS", "2"))
         self.tinyasr_beam = int(os.environ.get("TINYASR_BEAM", "4"))
+        self.tinyasr_pause_seconds = float(os.environ.get("TINYASR_PAUSE_SECONDS", "0.7"))
 
         # Faster-Whisper.
         self.whisp_lang = os.environ.get("whisp_lang", "en")
@@ -122,6 +124,8 @@ class Config:
             parser.error("ASR_OUTPUT_MODE must be final or live")
         if self.tinyasr_threads < 1 or self.tinyasr_beam < 1:
             parser.error("TINYASR_THREADS and TINYASR_BEAM must be positive")
+        if not math.isfinite(self.tinyasr_pause_seconds) or (self.tinyasr_pause_seconds != 0 and self.tinyasr_pause_seconds < 0.48):
+            parser.error("TINYASR_PAUSE_SECONDS must be 0 (native timing) or at least 0.48")
         if sum((args.start, args.stop, args.status, args.doctor, args.quit, args.serve)) > 1:
             parser.error("Choose only one of --start, --stop, --status, --doctor, --quit, --serve")
         if args.stdout and not (args.serve or args.no_toggle):

@@ -2,11 +2,149 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
-from dictation.accessibility import AccessibleTarget, EditInterrupted, OwnedText, active_paragraph
+from dictation.accessibility import AccessibleTarget, EditInterrupted, OwnedText, active_paragraph, can_type, focused_field, focused_nodes, focused_target
 from tests.helpers import Field
 
 
 class AccessibilityTests(unittest.TestCase):
+    def focus_tree(self):
+        atspi = Mock()
+        for role in ("FRAME", "DIALOG", "WINDOW", "APPLICATION", "TERMINAL", "DOCUMENT_WEB"):
+            setattr(atspi.Role, role, role.lower())
+
+        def field(active):
+            node, window = Mock(), Mock()
+            node.get_role.return_value = "entry"
+            node.get_toolkit_name.return_value = "gtk"
+            node.get_parent.return_value = window
+            node.get_state_set.return_value.contains.side_effect = lambda state: state in (
+                atspi.StateType.FOCUSED, atspi.StateType.EDITABLE)
+            window.get_role.return_value = "frame"
+            window.get_state_set.return_value.contains.return_value = active
+            return node, window
+
+        return atspi, field
+
+    def test_chrome_browser_controls_override_retained_webpage_focus(self):
+        atspi, field = self.focus_tree()
+        webpage, window = field(True)
+        webpage.get_toolkit_name.return_value = "Chromium"
+        document, app = Mock(), Mock()
+        document.get_role.return_value = atspi.Role.DOCUMENT_WEB
+        document.get_parent.return_value = window
+        webpage.get_parent.return_value = document
+        app.get_role.return_value = atspi.Role.APPLICATION
+        window.get_parent.return_value = app
+        address, _ = field(True)
+        address.get_parent.return_value = window
+        atspi.Collection.get_matches.return_value = [webpage, address]
+        self.assertEqual(focused_nodes(Mock(), atspi), [address])
+        other, _ = field(True)
+        other.get_parent.return_value = window
+        atspi.Collection.get_matches.return_value = [webpage, address, other]
+        self.assertEqual(focused_nodes(Mock(), atspi), [address, other])
+        atspi.Collection.get_matches.return_value = [webpage, address]
+        address.get_role.return_value = "button"
+        address.get_state_set.return_value.contains.side_effect = lambda state: state == atspi.StateType.FOCUSED
+        self.assertEqual(focused_nodes(Mock(), atspi), [address])
+        atspi.Collection.get_matches.return_value = [webpage]
+        self.assertEqual(focused_nodes(Mock(), atspi), [webpage])
+
+    def test_hidden_window_matches_do_not_hide_the_active_field(self):
+        atspi, field = self.focus_tree()
+        hidden, _ = field(False)
+        background, _ = field(False)
+        active, _ = field(True)
+        atspi.Collection.get_matches.return_value = [hidden, background, active]
+        self.assertEqual(focused_nodes(Mock(), atspi), [active])
+        self.assertEqual(atspi.Collection.get_matches.call_args.args[-2:], (0, True))
+
+    def test_ambiguity_inside_the_active_window_is_preserved(self):
+        atspi, field = self.focus_tree()
+        first, window = field(True)
+        second, _ = field(True)
+        second.get_parent.return_value = window
+        atspi.Collection.get_matches.return_value = [first, second]
+        self.assertEqual(focused_nodes(Mock(), atspi), [first, second])
+
+    def test_both_modes_resolve_focus_before_checking_editability(self):
+        atspi, field = self.focus_tree()
+        textbox, window = field(True)
+        button, _ = field(True)
+        button.get_parent.return_value = window
+        button.get_state_set.return_value.contains.side_effect = lambda state: state == atspi.StateType.FOCUSED
+        desktop, app = Mock(), Mock()
+        desktop.get_child_count.return_value = 1
+        desktop.get_child_at_index.return_value = app
+        app.get_process_id.return_value = 123
+        app.get_toolkit_name.return_value = "gtk"
+        atspi.get_desktop.return_value = desktop
+        for session in ("x11", "wayland"):
+            with self.subTest(session=session), \
+                 patch.dict(os.environ, {"DISPLAY": ":test", "XDG_SESSION_TYPE": session}, clear=True), \
+                 patch("dictation.accessibility.focused_window", return_value="window"), \
+                 patch("dictation.accessibility.subprocess.check_output", return_value="123"), \
+                 patch("dictation.accessibility.AccessibleTarget") as target:
+                atspi.Collection.get_matches.return_value = [textbox, button]
+                self.assertFalse(can_type(atspi))
+                with self.assertRaisesRegex(EditInterrupted, "multiple focused"):
+                    focused_target(atspi)
+                atspi.Collection.get_matches.return_value = [button]
+                self.assertFalse(can_type(atspi))
+                with self.assertRaisesRegex(EditInterrupted, "not editable"):
+                    focused_target(atspi)
+                target.assert_not_called()
+                atspi.Collection.get_matches.return_value = [textbox]
+                self.assertTrue(can_type(atspi))
+                focused_target(atspi)
+                target.assert_called_once_with(textbox, atspi)
+
+    def test_ongoing_inline_checks_ignore_focus_retained_by_other_windows(self):
+        atspi, field = self.focus_tree()
+        active, window = field(True)
+        hidden, _ = field(False)
+        atspi.Collection.get_matches.return_value = [hidden, active]
+        target = AccessibleTarget.__new__(AccessibleTarget)
+        target.window = "window"
+        target.injector, target.collection = Mock(), Mock()
+        target.node, target.Atspi = active, atspi
+        with patch("dictation.accessibility.focused_window", return_value="window"):
+            self.assertTrue(target.focused())
+            window.get_state_set.return_value.contains.return_value = False
+            self.assertFalse(target.focused())
+
+    def test_finalized_typing_requires_a_focused_input_or_terminal(self):
+        atspi, field = self.focus_tree()
+        node, _ = field(True)
+        with patch("dictation.accessibility.focused_field", return_value=node):
+            self.assertTrue(can_type(atspi))
+            node.get_state_set.return_value.contains.side_effect = lambda state: state == atspi.StateType.FOCUSED
+            node.get_role.return_value = atspi.Role.TERMINAL
+            self.assertTrue(can_type(atspi))
+            node.get_role.return_value = "button"
+            self.assertFalse(can_type(atspi))
+            node.get_state_set.return_value.contains.side_effect = lambda state: state == atspi.StateType.EDITABLE
+            self.assertFalse(can_type(atspi))
+        with patch("dictation.accessibility.focused_field", side_effect=EditInterrupted("No focused field")):
+            self.assertFalse(can_type(atspi))
+
+    def test_background_chromium_does_not_delay_wayland_focus_lookup(self):
+        atspi, field = self.focus_tree()
+        node, inactive = field(False)
+        chromium, gtk, desktop = Mock(), Mock(), Mock()
+        chromium.get_toolkit_name.return_value = "Chromium"
+        chromium.get_child_count.return_value = 1
+        chromium.get_child_at_index.return_value = inactive
+        gtk.get_toolkit_name.return_value = "gtk"
+        desktop.get_child_count.return_value = 2
+        desktop.get_child_at_index.side_effect = [chromium, gtk]
+        atspi.get_desktop.return_value = desktop
+        with patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}, clear=True), \
+             patch("dictation.accessibility.focused_nodes", side_effect=[[], [node]]), \
+             patch("dictation.accessibility.time.sleep") as sleep:
+            self.assertIs(focused_field(atspi), node)
+        sleep.assert_not_called()
+
     def test_supported_chromium_field_uses_the_shared_injector(self):
         node, atspi = Mock(), Mock()
         node.get_toolkit_name.return_value = "chromium"

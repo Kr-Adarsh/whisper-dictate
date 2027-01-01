@@ -89,8 +89,15 @@ def main():
             shutil.copyfileobj(source, out)
         temporary.replace(target)
     manifest = DEST / "source" / "Cargo.toml"
-    subprocess.run([cargo, "rustc", "--lib", "--crate-type", "cdylib", "--offline", "--release", "--features", "c-api"], cwd=manifest.parent, env=env, check=True)
-    shutil.copy2(manifest.parent / "target" / "release" / "libtinyasr.so", DEST / "libtinyasr.so")
+    patch = ["patch", "--batch", "-p1", "-i", str(Path(__file__).with_name("tinyasr-pause.patch").resolve())]
+    subprocess.run(patch, cwd=manifest.parent, check=True)
+    try:
+        subprocess.run([cargo, "rustc", "--lib", "--crate-type", "cdylib", "--offline", "--release", "--features", "c-api"], cwd=manifest.parent, env=env, check=True)
+    finally:
+        subprocess.run(patch + ["--reverse"], cwd=manifest.parent, check=True)
+    library = DEST / "libtinyasr.so.part"
+    shutil.copy2(manifest.parent / "target" / "release" / "libtinyasr.so", library)
+    library.replace(DEST / "libtinyasr.so")
     (DEST / "revision").write_text(lock["revision"] + "\n")
     print(f"\nReady: {DEST / 'libtinyasr.so'}\nModel: {DEST / 'models' / Path(pack).stem}\nAPI version: {lock['api_version']}")
 

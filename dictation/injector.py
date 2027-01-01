@@ -74,14 +74,15 @@ def _ydotool_socket_paths() -> list[str]:
 
 
 def _ydotool_socket_alive(path: str) -> bool:
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        sock.connect(path)
-        return True
-    except OSError:
-        return False
-    finally:
-        sock.close()
+    for socket_type in (socket.SOCK_DGRAM, socket.SOCK_STREAM):
+        with socket.socket(socket.AF_UNIX, socket_type) as sock:
+            sock.settimeout(0.25)
+            try:
+                sock.connect(path)
+                return True
+            except OSError:
+                continue
+    return False
 
 
 class WaylandInjector(BaseInjector):

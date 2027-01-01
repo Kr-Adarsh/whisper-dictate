@@ -1,11 +1,31 @@
 import subprocess
+import socket
+import tempfile
 import unittest
 from unittest.mock import patch
 
-from dictation.injector import WaylandInjector, get_injector
+from dictation.injector import WaylandInjector, get_injector, _ydotool_socket_alive
 
 
 class WaylandInjectorTests(unittest.TestCase):
+    def test_existing_daemon_sockets_are_recognized_without_restarting_or_unlinking(self):
+        for socket_type in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+            with self.subTest(socket_type=socket_type), tempfile.TemporaryDirectory() as directory, \
+                 socket.socket(socket.AF_UNIX, socket_type) as server:
+                path = directory + "/ydotool.sock"
+                server.bind(path)
+                if socket_type == socket.SOCK_STREAM:
+                    server.listen(4)
+                self.assertTrue(_ydotool_socket_alive(path))
+                with patch("dictation.injector._ydotool_socket_paths", return_value=[path]), \
+                     patch("dictation.injector.subprocess.Popen") as start, \
+                     patch("dictation.injector.os.unlink") as unlink:
+                    injector = WaylandInjector(backend="ydotool")
+                    injector._ensure_ydotoold()
+                    self.assertTrue(injector._ydotoold_ready)
+                    start.assert_not_called()
+                    unlink.assert_not_called()
+
     def test_auto_falls_back_from_wtype_to_ydotool_and_remembers_it(self):
         calls = []
 

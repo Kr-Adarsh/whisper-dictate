@@ -6,6 +6,12 @@ from dictation.doctor import collect_checks
 
 
 class DoctorTests(unittest.TestCase):
+    def setUp(self):
+        audio = SimpleNamespace(default=SimpleNamespace(device=(-1, -1)))
+        modules = patch.dict("sys.modules", {"sounddevice": audio})
+        modules.start()
+        self.addCleanup(modules.stop)
+
     def _cfg(self, **overrides):
         base = {
             "asr_backend": "tinyasr",
@@ -50,4 +56,4 @@ class DoctorTests(unittest.TestCase):
 
         self.assertEqual(checks["Typing tools"][0], "FAIL")
         self.assertEqual(checks["Preview (GTK)"][0], "WARN")
-        self.assertEqual(checks["Inline (AT-SPI)"][0], "WARN")
+        self.assertEqual(checks["Input focus (AT-SPI)"][0], "FAIL")

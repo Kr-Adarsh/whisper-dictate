@@ -80,6 +80,8 @@ esac
 
 if [ "$MODE" != "tinyasr" ]; then
   PKGS+=("${WHISPER_PKGS[@]}")
+else
+  PKGS+=(patch)
 fi
 if [ "$SESSION" = "wayland" ]; then
   PKGS+=(wtype ydotool)

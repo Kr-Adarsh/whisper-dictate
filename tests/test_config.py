@@ -31,6 +31,16 @@ class ConfigTests(unittest.TestCase):
             config = Config()
             self.assertEqual((config.whisp_lang, config.tiny_lang, config.language), ("en", "en", "en"))
 
+    def test_tinyasr_pause_accepts_native_timing_and_rejects_invalid_values(self):
+        for value in ("0", "0.48", "0.7", "-1", "0.2", "nan", "inf"):
+            with self.subTest(value=value), patch.dict(os.environ, {"TINYASR_PAUSE_SECONDS": value}), \
+                 patch("sys.argv", ["dictate"]), patch("sys.stderr"):
+                if value in ("0", "0.48", "0.7"):
+                    self.assertEqual(Config().parse_cli_args().tinyasr_pause_seconds, float(value))
+                else:
+                    with self.assertRaises(SystemExit):
+                        Config().parse_cli_args()
+
 
 if __name__ == "__main__":
     unittest.main()

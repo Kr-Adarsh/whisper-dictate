@@ -1,14 +1,48 @@
 import io
+import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from dictation.accessibility import OwnedText
+from dictation.accessibility import AccessibleTarget, OwnedText
 from dictation.output import DesktopHelper, Transcript, TextOutput
 from tests.helpers import Field
 
 
 class OutputTests(unittest.TestCase):
+    def setUp(self):
+        self.focus = Mock()
+        self.focus.can_type.return_value = True
+        factory = patch("dictation.output.InputFocus", return_value=self.focus)
+        self.focus_factory = factory.start()
+        self.addCleanup(factory.stop)
+
+    def test_no_focused_input_discards_phrase_and_resumes_at_the_next_input(self):
+        config = SimpleNamespace(output_mode="final", args=SimpleNamespace(stdout=False), typing_backend="auto", typing_delay_ms=1, typing_method="type")
+        injector = Mock()
+        self.focus.can_type.side_effect = [False, True]
+        with patch("dictation.output.get_injector", return_value=injector):
+            output = TextOutput(config, False)
+            output.consume([{"type": "commit", "text": "No text field."}])
+            injector.type_text.assert_not_called()
+            output.consume([{"type": "commit", "text": "Current text field."}])
+            injector.type_text.assert_called_once_with("Current text field.")
+            output.close()
+            self.focus.close.assert_called_once()
+
+    def test_unavailable_focus_check_skips_typing_and_retries_next_phrase(self):
+        config = SimpleNamespace(output_mode="final", args=SimpleNamespace(stdout=False), typing_backend="auto", typing_delay_ms=1, typing_method="type")
+        injector = Mock()
+        self.focus.can_type.side_effect = [RuntimeError("Accessibility unavailable"), True]
+        with patch("dictation.output.get_injector", return_value=injector):
+            output = TextOutput(config, False)
+            output.consume([{"type": "commit", "text": "Unverified."}])
+            injector.type_text.assert_not_called()
+            self.focus.close.assert_called_once()
+            output.consume([{"type": "commit", "text": "Verified."}])
+            injector.type_text.assert_called_once_with("Verified.")
+            self.assertEqual(self.focus_factory.call_count, 2)
+
     def test_field_is_bound_only_when_first_words_arrive(self):
         config = SimpleNamespace(output_mode="live", args=SimpleNamespace(stdout=False))
         editor = Mock()
@@ -47,6 +81,53 @@ class OutputTests(unittest.TestCase):
             editors[1].close.assert_called_once()
         self.assertEqual(field.value, "[manual] Next words. before First words. | after")
         self.assertEqual(output.mode, "live")
+
+    def test_pause_rebinds_inline_at_the_next_cursor_without_opening_preview(self):
+        config = SimpleNamespace(output_mode="live", args=SimpleNamespace(stdout=False))
+        first, second = Mock(), Mock()
+        with patch("dictation.output.LiveEditor", side_effect=[first, second]), \
+             patch("dictation.output.LivePreview") as preview:
+            output = TextOutput(config, True)
+            output.consume([{"type": "partial", "text": "First"}])
+            output.consume([{"type": "commit", "text": "First."}, {"type": "boundary", "text": ""},
+                            {"type": "partial", "text": "Second"}])
+            first.replace.assert_called_with("First. ")
+            first.close.assert_called_once()
+            second.replace.assert_called_once_with("Second")
+            preview.assert_not_called()
+            output.close()
+
+    def test_pause_ends_failed_phrase_and_allows_return_from_preview_to_inline(self):
+        config = SimpleNamespace(output_mode="live", args=SimpleNamespace(stdout=False), typing_backend="auto", typing_delay_ms=1, typing_method="type")
+        failed, resumed, preview, injector = Mock(), Mock(), Mock(), Mock()
+        failed.replace.side_effect = RuntimeError("Focus changed")
+        with patch("dictation.output.LiveEditor", side_effect=[failed, RuntimeError("unsupported"), resumed]), \
+             patch("dictation.output.LivePreview", return_value=preview) as open_preview, \
+             patch("dictation.output.get_injector", return_value=injector):
+            output = TextOutput(config, True)
+            output.consume([{"type": "partial", "text": "Old draft"}, {"type": "boundary", "text": ""}])
+            self.assertFalse(output.skip_commit)
+            preview.replace.assert_called_with("")
+            output.consume([{"type": "partial", "text": "New draft"}, {"type": "commit", "text": "New phrase."},
+                            {"type": "boundary", "text": ""}, {"type": "partial", "text": "Back inline"}])
+            injector.type_text.assert_called_once_with("New phrase.")
+            resumed.replace.assert_called_once_with("Back inline")
+            open_preview.assert_called_once()
+            preview.close.assert_called_once()
+            self.assertEqual(output.mode, "live")
+            output.close()
+
+    def test_final_mode_resumes_after_each_pause_without_trying_inline(self):
+        config = SimpleNamespace(output_mode="final", args=SimpleNamespace(stdout=False), typing_backend="auto", typing_delay_ms=1, typing_method="type")
+        with patch("dictation.output.LiveEditor") as editor, patch("dictation.output.LivePreview"), \
+             patch("dictation.output.get_injector") as injector:
+            output = TextOutput(config, True)
+            output.consume([{"type": "commit", "text": "First."}, {"type": "boundary", "text": ""},
+                            {"type": "commit", "text": "Second."}, {"type": "boundary", "text": ""}])
+            self.assertEqual([call.args[0] for call in injector.return_value.type_text.call_args_list], ["First.", "Second."])
+            editor.assert_not_called()
+            self.assertEqual(output.mode, "final")
+            output.close()
 
     def test_commit_with_unfinished_words_keeps_the_existing_guard(self):
         config = SimpleNamespace(output_mode="live", args=SimpleNamespace(stdout=False))
@@ -107,6 +188,25 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(output.mode, "final")
             output.close()
             preview.close.assert_called_once()
+
+    def test_chromium_wayland_uses_preview_and_finalized_typing(self):
+        config = SimpleNamespace(output_mode="live", args=SimpleNamespace(stdout=False), typing_backend="auto", typing_delay_ms=1, typing_method="type")
+        node, atspi, preview, injector = Mock(), Mock(), Mock(), Mock()
+        node.get_toolkit_name.return_value = "Chromium"
+        with patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":test"}, clear=True), \
+             patch("dictation.output.LiveEditor", side_effect=lambda: AccessibleTarget(node, atspi)), \
+             patch("dictation.output.LivePreview", return_value=preview), \
+             patch("dictation.output.get_injector", return_value=injector), \
+             patch("dictation.injector.X11Injector") as x11:
+            output = TextOutput(config, True)
+            output.consume([{"type": "partial", "text": "Draft"}])
+            self.assertEqual(output.mode, "live-preview")
+            preview.replace.assert_called_with("Draft")
+            injector.type_text.assert_not_called()
+            output.consume([{"type": "commit", "text": "Final phrase."}])
+            injector.type_text.assert_called_once_with("Final phrase.")
+            x11.assert_not_called()
+            output.close()
 
     def test_crashed_accessibility_helper_reports_cause(self):
         helper = DesktopHelper.__new__(DesktopHelper)

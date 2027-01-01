@@ -142,9 +142,9 @@ def collect_checks(cfg):
         checks.append(_status("WARN", "Preview (GTK)", "Missing under /usr/bin/python3 (preview disabled)", _gi_fix_hint()))
 
     if has_atspi:
-        checks.append(_status("PASS", "Inline (AT-SPI)", "Atspi 2.0 OK under /usr/bin/python3"))
+        checks.append(_status("PASS", "Input focus (AT-SPI)", "Atspi 2.0 OK under /usr/bin/python3"))
     else:
-        checks.append(_status("WARN", "Inline (AT-SPI)", "Missing under /usr/bin/python3 (uses preview fallback)", _gi_fix_hint()))
+        checks.append(_status("FAIL", "Input focus (AT-SPI)", "Missing under /usr/bin/python3 (cannot verify inputs for typing)", _gi_fix_hint()))
 
     # Audio device check without opening a recording stream.
     if "sounddevice" not in missing:
